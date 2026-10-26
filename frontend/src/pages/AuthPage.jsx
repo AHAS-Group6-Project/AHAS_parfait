@@ -1,53 +1,48 @@
 import { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import Logo from "../components/Logo";
+import { useAuth } from "../context/auth-context";
 
-const API_URL = "http://localhost:5000";
-const USE_MOCK = true; // set to false when the backend exists
-
-async function callApi(path, body) {
-  if (USE_MOCK) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    if (path === "/auth/login" && body.password !== "Password123") {
-      throw new Error("Invalid email or password");
-    }
-    return { token: "fake-token", user: { name: body.name || "Test User", role: "patient" } };
-  }
-
-  const res = await fetch(API_URL + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.message || "Something went wrong");
-  return data;
+function passwordProblem(password) {
+  if (password.length < 8) return "Password must be at least 8 characters.";
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return "Password must include a letter and a number.";
+  return null;
 }
 
-export default function AuthPage() {
-  const [mode, setMode] = useState("login"); // "login" or "register"
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+export default function AuthPage({ mode }) {
+  const isLogin = mode === "login";
+  const { login, register } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [form, setForm] = useState({ name: "", email: "", password: "", confirm: "" });
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [user, setUser] = useState(null);
+
+  function update(field) {
+    return (e) => setForm({ ...form, [field]: e.target.value });
+  }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError("");
 
-    if (!email || !password || (mode === "register" && !name)) {
+    if (!form.email || !form.password || (!isLogin && !form.name)) {
       setError("Please fill in all fields.");
       return;
+    }
+    if (!isLogin) {
+      const problem = passwordProblem(form.password);
+      if (problem) return setError(problem);
+      if (form.password !== form.confirm) return setError("Passwords do not match.");
     }
 
     setLoading(true);
     try {
-      const isLogin = mode === "login";
-      const path = isLogin ? "/auth/login" : "/auth/register";
-      const body = isLogin ? { email, password } : { name, email, password };
-      const data = await callApi(path, body);
-      localStorage.setItem("token", data.token);
-      setUser(data.user);
+      if (isLogin) await login(form.email, form.password);
+      else await register({ name: form.name, email: form.email, password: form.password });
+      navigate(location.state?.from?.pathname || "/dashboard", { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -55,54 +50,78 @@ export default function AuthPage() {
     }
   }
 
-  function handleLogout() {
-    localStorage.removeItem("token");
-    setUser(null);
-  }
-
-  if (user) {
-    return (
-      <div className="page">
-        <div className="card">
-          <h1>Welcome, {user.name}</h1>
-          <p>Role: {user.role}</p>
-          <button onClick={handleLogout}>Log out</button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="page">
-      <form className="card" onSubmit={handleSubmit}>
-        <h1>{mode === "login" ? "Log in" : "Create account"}</h1>
+    <div className="auth-page">
+      <aside className="auth-side">
+        <Logo />
+        <div>
+          <h2>Care that starts with a conversation.</h2>
+          <p>Our triage agent points you to the right specialist, then books you in.</p>
+        </div>
+        <small>Demo: patient@hospital.test / Password123</small>
+      </aside>
 
-        {mode === "register" && (
-          <>
-            <label htmlFor="name">Full name</label>
-            <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
-          </>
-        )}
+      <main className="auth-main">
+        <form className="card auth-card" onSubmit={handleSubmit} noValidate>
+          <h1>{isLogin ? "Welcome back" : "Create your account"}</h1>
+          <p className="muted">{isLogin ? "Log in to manage your appointments." : "Patients can sign up here in under a minute."}</p>
 
-        <label htmlFor="email">Email</label>
-        <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          {!isLogin && (
+            <div className="field">
+              <label htmlFor="name">Full name</label>
+              <input id="name" autoComplete="name" value={form.name} onChange={update("name")} />
+            </div>
+          )}
 
-        <label htmlFor="password">Password</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          <div className="field">
+            <label htmlFor="email">Email</label>
+            <input id="email" type="email" autoComplete="email" value={form.email} onChange={update("email")} />
+          </div>
 
-        {error && <p className="error">{error}</p>}
+          <div className="field">
+            <label htmlFor="password">Password</label>
+            <div className="input-group">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={isLogin ? "current-password" : "new-password"}
+                value={form.password}
+                onChange={update("password")}
+              />
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+            {!isLogin && <small className="muted">At least 8 characters, with a letter and a number.</small>}
+          </div>
 
-        <button type="submit" disabled={loading}>
-          {loading ? "Please wait..." : mode === "login" ? "Log in" : "Register"}
-        </button>
+          {!isLogin && (
+            <div className="field">
+              <label htmlFor="confirm">Confirm password</label>
+              <input
+                id="confirm"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                value={form.confirm}
+                onChange={update("confirm")}
+              />
+            </div>
+          )}
 
-        <p>
-          {mode === "login" ? "No account? " : "Already registered? "}
-          <a href="#" onClick={(e) => { e.preventDefault(); setMode(mode === "login" ? "register" : "login"); setError(""); }}>
-            {mode === "login" ? "Register" : "Log in"}
-          </a>
-        </p>
-      </form>
+          {error && <p className="alert alert-error" role="alert">{error}</p>}
+
+          <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+            {loading ? "Please wait..." : isLogin ? "Log in" : "Create account"}
+          </button>
+
+          <p className="muted center">
+            {isLogin ? "No account? " : "Already registered? "}
+            <Link to={isLogin ? "/register" : "/login"} state={location.state}>
+              {isLogin ? "Create one" : "Log in"}
+            </Link>
+          </p>
+        </form>
+      </main>
     </div>
   );
 }
