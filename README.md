@@ -21,6 +21,16 @@ npm run dev:web                         # (second terminal) frontend on http://l
 
 Demo accounts (password `password123`): `admin@hospital.test`, `doctor@hospital.test`, `patient@hospital.test`.
 
+## Testing the API
+
+```bash
+npm test
+```
+
+This runs [backend/tests/api.test.js](backend/tests/api.test.js) with Node's built-in test runner (nothing extra to install). The database must be running (`npm run db:up`). The tests use a separate database, `agentic_hospital_test`, which they delete at the end, so your real users are never touched.
+
+The 19 tests cover every endpoint: successful requests, invalid input (400), wrong or missing login (401), wrong role (403) and duplicate email (409). They also check that passwords are stored as bcrypt hashes and never sent back to the browser.
+
 ## Deploying to Vercel
 
 Everything runs as one Vercel project: the React app is served as a static site and the Express backend runs as a serverless function (`api/index.js`). The database is MongoDB Atlas (Vercel does not host MongoDB).
@@ -91,6 +101,7 @@ The admin page is protected twice: the frontend only shows `/admin` to admins, a
 
 | Method | URL | Who | What it does |
 |---|---|---|---|
+| GET | `/` and `/api/health` | anyone | shows that the backend is running (open http://localhost:5000/ in the browser) |
 | POST | `/api/auth/register` | anyone | create an account (`name`, `email`, `password`, `role`) and log in |
 | POST | `/api/auth/login` | anyone | log in (`email`, `password`) |
 | POST | `/api/auth/logout` | anyone | log out (deletes the cookie) |

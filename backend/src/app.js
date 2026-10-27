@@ -12,6 +12,16 @@ const app = express();
 app.use(express.json()); // lets us read JSON from req.body
 app.use(cookieParser()); // lets us read cookies from req.cookies
 
+// Quick checks that the backend is running. Open them in the browser:
+// http://localhost:5000/  and  http://localhost:5000/api/health
+app.get("/", (req, res) => {
+  res.json({ message: "Hospital Appointment API is running", health: "/api/health" });
+});
+
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok", time: new Date().toISOString() });
+});
+
 // Make sure the database is connected before handling any request.
 // (On Vercel the server can start fresh for a request, so we check every time.)
 app.use(async (req, res, next) => {

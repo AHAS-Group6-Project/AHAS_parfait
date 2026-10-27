@@ -17,12 +17,35 @@ body {
   gap: 8px;
 }
 
+/* On phones, keep a small space around the login/register card */
+@media (max-width: 450px) {
+  .card {
+    margin: 24px 16px;
+  }
+}
+
+h1 {
+  margin-top: 0;
+}
+
+label {
+  font-weight: bold;
+  font-size: 14px;
+}
+
 input,
 select {
   padding: 8px;
   border: 1px solid #ccc;
   border-radius: 4px;
   font-size: 14px;
+}
+
+/* Teal border on the field the user is typing in */
+input:focus,
+select:focus {
+  outline: none;
+  border-color: #0d9488;
 }
 
 button {
@@ -34,6 +57,10 @@ button {
   color: white;
   font-size: 15px;
   cursor: pointer;
+}
+
+button:hover {
+  background: #0f766e;
 }
 
 .error {

@@ -706,6 +706,8 @@ cp backend/.env.example backend/.env    # create the settings file, then edit JW
 
 ### Try it
 
+1. Open http://localhost:5000/ (or http://localhost:5000/api/health) → the backend answers that it is running.
+1. Run `npm test` → 20 automated tests check every endpoint (on a separate test database).
 1. Log in with `patient@hospital.test` / `password123` → you land on `/patient` and see the list of doctors. Type `/admin` in the address bar → you're sent back to `/patient`.
 1. Log out, then log in with `admin@hospital.test` / `password123` → you land on `/admin` and see all users. (`doctor@hospital.test` lands on `/doctor`.)
 2. Refresh the page → you're still logged in (the cookie + `/me`).
