@@ -46,3 +46,85 @@ button {
 .center {
   text-align: center;
 }
+
+.muted {
+  color: #6b7280;
+}
+
+/* ---------- Dashboards ---------- */
+
+.navbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 24px;
+  background: #0d9488;
+  color: white;
+}
+
+.navbar div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.navbar button {
+  margin-top: 0;
+  padding: 6px 12px;
+  background: white;
+  color: #0d9488;
+}
+
+.page {
+  max-width: 900px;
+  margin: 24px auto;
+  padding: 0 16px;
+}
+
+.box {
+  background: white;
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.stat {
+  flex: 1;
+  min-width: 140px;
+  background: white;
+  border-radius: 8px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.stat span {
+  display: block;
+  font-size: 28px;
+  font-weight: bold;
+  color: #0d9488;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+th,
+td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+th {
+  background: #f9fafb;
+}

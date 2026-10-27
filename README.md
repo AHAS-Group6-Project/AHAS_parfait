@@ -2,7 +2,7 @@
 
 A MERN app (MongoDB, Express, React, Node) for booking hospital appointments with the help of a chatbot.
 
-**Current stage: authentication only.** Users can register, log in, see a protected dashboard and log out. Appointments and the chatbot will be built on top of this.
+**Current stage: authentication and role dashboards.** Users can register, log in and log out, and each role (patient, doctor, admin) gets its own dashboard. Appointments and the chatbot will be built on top of this.
 
 📖 **Full explanation of the project** (tools and why we chose them, Docker, npm, Vite, React, how frontend and backend communicate, managing users in the database): [docs/PROJECT-GUIDE.md](docs/PROJECT-GUIDE.md)
 
@@ -42,8 +42,10 @@ backend/src/
   config/db.js                 connects to MongoDB
   models/User.js               what a user looks like + password hashing
   controllers/auth.controller.js   register, login, logout, me
-  middleware/auth.js           requireAuth: blocks requests from users who are not logged in
-  routes/auth.routes.js        maps URLs to controller functions
+  controllers/user.controller.js   list all users (admin), list doctors
+  middleware/auth.js           requireAuth (must be logged in), requireRole (must have a role)
+  routes/auth.routes.js        maps /api/auth URLs to controller functions
+  routes/user.routes.js        maps /api/users URLs to controller functions
   seed.js                      creates demo users
 
 frontend/src/
@@ -51,18 +53,50 @@ frontend/src/
   App.jsx                      which page shows for which URL
   api.js                       helper that calls the backend with fetch
   context/AuthContext.jsx      keeps the logged-in user, shares it with every page
-  components/ProtectedRoute.jsx  sends guests to /login
-  pages/LoginPage.jsx, RegisterPage.jsx, DashboardPage.jsx
+  components/ProtectedRoute.jsx  sends guests to /login and wrong roles to their own dashboard
+  components/Navbar.jsx        top bar with the user's name and Log out
+  pages/LoginPage.jsx, RegisterPage.jsx
+  pages/DashboardPage.jsx      sends each user to the dashboard of their role
+  pages/AdminDashboard.jsx, DoctorDashboard.jsx, PatientDashboard.jsx
 ```
+
+## Dashboards
+
+| URL | Who can open it | What it shows |
+|---|---|---|
+| `/patient` | patients | the list of doctors, and a placeholder for appointments (next stage) |
+| `/doctor` | doctors | their profile, and a placeholder for appointments (next stage) |
+| `/admin` | admins | user counts per role and a table of all users |
+
+After logging in, everyone goes to `/dashboard`, which redirects to the right page for their role. Opening another role's page sends you back to your own.
+
+### How to access the admin dashboard
+
+Admins can't sign up through the Register page (otherwise anyone could make themselves admin). There are two ways to get an admin account:
+
+1. **Use the demo admin:** run `npm run seed`, then log in with `admin@hospital.test` / `password123`. You land on `/admin`.
+2. **Promote an existing account** in the database. Open the MongoDB shell:
+   ```bash
+   docker compose exec mongo mongosh agentic_hospital
+   ```
+   then type:
+   ```js
+   db.users.updateOne({ email: "you@example.com" }, { $set: { role: "admin" } })
+   ```
+   Type `exit`, then refresh the app: you now land on `/admin`.
+
+The admin page is protected twice: the frontend only shows `/admin` to admins, and the backend refuses `GET /api/users` (403) to anyone who isn't an admin.
 
 ## API
 
-| Method | URL | What it does |
-|---|---|---|
-| POST | `/api/auth/register` | create an account (`name`, `email`, `password`, `role`) and log in |
-| POST | `/api/auth/login` | log in (`email`, `password`) |
-| POST | `/api/auth/logout` | log out (deletes the cookie) |
-| GET | `/api/auth/me` | returns the logged-in user (protected) |
+| Method | URL | Who | What it does |
+|---|---|---|---|
+| POST | `/api/auth/register` | anyone | create an account (`name`, `email`, `password`, `role`) and log in |
+| POST | `/api/auth/login` | anyone | log in (`email`, `password`) |
+| POST | `/api/auth/logout` | anyone | log out (deletes the cookie) |
+| GET | `/api/auth/me` | logged in | returns the logged-in user |
+| GET | `/api/users` | admin | all users, without passwords |
+| GET | `/api/users/doctors` | logged in | the list of doctors |
 
 ## How authentication works, step by step
 
@@ -85,7 +119,7 @@ frontend/src/
 2. The browser automatically sends the cookie with the request.
 3. `requireAuth` in `middleware/auth.js` reads the cookie, verifies the token with `JWT_SECRET`, loads the user and puts it on `req.user`.
 4. `me()` returns that user. If anything fails, the server answers `401` and React treats the visitor as a guest.
-5. `ProtectedRoute.jsx` shows the dashboard if there is a user, otherwise it redirects to `/login`.
+5. `ProtectedRoute.jsx` shows the dashboard if there is a user, otherwise it redirects to `/login`. If the page is for another role, it redirects to the user's own dashboard.
 
 ### 4. Logging out
 1. The **Log out** button calls `POST /api/auth/logout`.

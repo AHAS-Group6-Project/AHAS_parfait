@@ -2,7 +2,7 @@
 
 This guide explains everything in the project, from the browser to the database: the tools we use and why we chose them, how each file works, how the frontend and backend talk to each other, how Docker runs the database, and how to add and view users.
 
-**Current stage:** authentication only. A user can register, log in, see a protected dashboard and log out. Appointments and the chatbot will be built on top of this.
+**Current stage:** authentication and role dashboards. A user can register, log in and log out, and each role (patient, doctor, admin) has its own dashboard. Appointments and the chatbot will be built on top of this.
 
 ---
 
@@ -37,7 +37,10 @@ Our task for this stage was the **authentication system**. We built the smallest
 | Log in | `LoginPage.jsx` → `POST /api/auth/login` |
 | Stay logged in after refreshing the page | `AuthContext.jsx` → `GET /api/auth/me` |
 | Pages only logged-in users can see | `ProtectedRoute.jsx` |
-| Log out | `DashboardPage.jsx` → `POST /api/auth/logout` |
+| One dashboard per role (`/patient`, `/doctor`, `/admin`) | `PatientDashboard.jsx`, `DoctorDashboard.jsx`, `AdminDashboard.jsx` |
+| Admin sees all users | `AdminDashboard.jsx` → `GET /api/users` (admins only) |
+| Patients see the list of doctors | `PatientDashboard.jsx` → `GET /api/users/doctors` |
+| Log out | `Navbar.jsx` → `POST /api/auth/logout` |
 | Demo accounts (admin, doctor, patient) | `backend/src/seed.js` |
 
 An earlier version of the project had much more: a landing (marketing) page, appointment booking, a triage assistant, a separate dashboard for each role, admin user management, a profile page, an icon library and extra security packages. We **removed all of it** so that:
@@ -47,6 +50,8 @@ An earlier version of the project had much more: a landing (marketing) page, app
 - the next features (appointments, chatbot) can be added on a clean base.
 
 The removed code is still saved in git (in the stash `backup before auth-only MVP simplification` and in earlier commits), so nothing is lost.
+
+After the auth system was working, we added back **one simple dashboard per role**, built on the same small pieces (`ProtectedRoute`, `apiRequest`, `useAuth`). This also shows **role-based access**: who is logged in decides which page they see and which data the server gives them (see [section 9](#the-dashboards-and-how-to-access-the-admin-dashboard)).
 
 ---
 
@@ -62,7 +67,7 @@ The project uses the **MERN stack**: **M**ongoDB, **E**xpress, **R**eact, **N**o
 | **MongoDB** | A database that stores JSON-like documents | A user is naturally a document (`{ name, email, password, role }`). No tables or SQL needed, and it fits JavaScript well. |
 | **Mongoose** | A library to use MongoDB from Node | Lets us define the shape of a user (a *schema*), validate it, and run code before saving (to hash passwords). |
 | **React** | A library for building user interfaces | The page is split into reusable components, and the screen updates automatically when data (state) changes. |
-| **React Router** | Page navigation for React | Shows a different page for each URL (`/login`, `/register`, `/dashboard`) without reloading the browser. |
+| **React Router** | Page navigation for React | Shows a different page for each URL (`/login`, `/register`, `/patient`, `/doctor`, `/admin`) without reloading the browser. |
 | **Vite** | The frontend development tool | Starts instantly, reloads the page when we save a file, forwards `/api` calls to the backend (proxy), and builds the final optimized files. |
 | **Docker** | Runs software in isolated containers | Runs MongoDB with one command, without installing it on Windows. Everyone in the team gets exactly the same database version. |
 | **bcryptjs** | Password hashing library | Turns passwords into a one-way hash, so we never store real passwords. |
@@ -117,9 +122,11 @@ Agentic-Hospital-Appointment-System/
 │       ├── seed.js         creates demo users
 │       ├── config/db.js    connects to MongoDB
 │       ├── models/User.js  what a user looks like + password hashing
-│       ├── routes/auth.routes.js          URL → function
+│       ├── routes/auth.routes.js          /api/auth URLs → functions
+│       ├── routes/user.routes.js          /api/users URLs → functions
 │       ├── controllers/auth.controller.js register, login, logout, me
-│       └── middleware/auth.js             requireAuth (checks the token)
+│       ├── controllers/user.controller.js list users (admin), list doctors
+│       └── middleware/auth.js             requireAuth (checks the token), requireRole (checks the role)
 │
 ├── frontend/
 │   ├── package.json        frontend libraries and scripts
@@ -131,8 +138,12 @@ Agentic-Hospital-Appointment-System/
 │       ├── api.js          sends requests to the backend
 │       ├── index.css       styles
 │       ├── context/AuthContext.jsx      remembers the logged-in user
-│       ├── components/ProtectedRoute.jsx  blocks guests
-│       └── pages/LoginPage.jsx, RegisterPage.jsx, DashboardPage.jsx
+│       ├── components/ProtectedRoute.jsx  blocks guests and wrong roles
+│       ├── components/Navbar.jsx          top bar with name + Log out
+│       └── pages/
+│           ├── LoginPage.jsx, RegisterPage.jsx
+│           ├── DashboardPage.jsx          sends each user to their role's dashboard
+│           └── AdminDashboard.jsx, DoctorDashboard.jsx, PatientDashboard.jsx
 │
 └── docs/PROJECT-GUIDE.md   this guide
 ```
@@ -321,6 +332,20 @@ router.get("/me", requireAuth, me);
 
 These are mounted under `/api/auth`, so the full URLs are `/api/auth/register`, etc. On `/me`, `requireAuth` runs first; `me` only runs if the user is logged in.
 
+### `backend/src/routes/user.routes.js`: user lists
+
+```js
+router.get("/", requireAuth, requireRole("admin"), listUsers);
+router.get("/doctors", requireAuth, listDoctors);
+```
+
+Mounted under `/api/users`. Middleware runs left to right: first "is someone logged in?", then "is that person an admin?", and only then the controller.
+
+### `backend/src/controllers/user.controller.js`
+
+- **`listUsers`** (admins only): every user, newest first. `.select("-password")` leaves the password hash out.
+- **`listDoctors`** (any logged-in user): only users with the role `doctor`, and only their name and email.
+
 ### `backend/src/controllers/auth.controller.js`: what each URL does
 
 - **`register`**: checks all fields are there, the password has at least 6 characters, the role is `patient` or `doctor` (admins can't sign themselves up), and the email isn't taken. Then creates the user, sets the login cookie and answers `201 Created`.
@@ -343,6 +368,13 @@ The guard for protected routes, in four steps:
 2. `jwt.verify` checks the token was signed with our secret and hasn't expired. Invalid? → `401`.
 3. Load the user from the database by the id inside the token.
 4. Put the user on `req.user` and call `next()` to continue to the controller.
+
+### `backend/src/middleware/auth.js`: `requireRole`
+
+`requireRole("admin")` creates a small middleware that checks `req.user.role`. If the role isn't in the allowed list, it answers **`403 Forbidden`** ("You are not allowed to do this"). It always comes **after** `requireAuth`, because it needs `req.user`.
+
+- **401** = "we don't know who you are" (not logged in).
+- **403** = "we know who you are, but you're not allowed".
 
 Any future protected route (e.g. booking an appointment) just adds `requireAuth` in the same way.
 
@@ -377,7 +409,10 @@ Imports the Express app from `app.js` and exports it. Vercel runs it as a server
 |---|---|
 | `/login` | `LoginPage` |
 | `/register` | `RegisterPage` |
-| `/dashboard` | `DashboardPage`, wrapped in `ProtectedRoute` |
+| `/dashboard` | `DashboardPage`: redirects to `/patient`, `/doctor` or `/admin` depending on the role |
+| `/patient` | `PatientDashboard`, wrapped in `<ProtectedRoute role="patient">` |
+| `/doctor` | `DoctorDashboard`, wrapped in `<ProtectedRoute role="doctor">` |
+| `/admin` | `AdminDashboard`, wrapped in `<ProtectedRoute role="admin">` |
 | anything else | redirect to `/dashboard` (which sends guests to `/login`) |
 
 Everything is wrapped in `<AuthProvider>`, so every page can know who is logged in.
@@ -402,21 +437,47 @@ When the app first opens, a `useEffect` calls `GET /api/auth/me`. If the cookie 
 
 Any component calls `useAuth()` to get these values.
 
-### `components/ProtectedRoute.jsx`: blocking guests
+### `components/ProtectedRoute.jsx`: blocking guests and wrong roles
 
 - Still loading → show "Loading...".
 - No user → redirect to `/login`.
-- User → show the page.
+- A `role` was given and the user has a different role → redirect to `/dashboard` (their own dashboard).
+- Otherwise → show the page.
 
-This only controls what is *shown*. The real protection is on the backend (`requireAuth`): even if someone bypasses the frontend, the server won't give them data.
+This only controls what is *shown*. The real protection is on the backend (`requireAuth` and `requireRole`): even if someone bypasses the frontend, the server won't give them data.
+
+### `components/Navbar.jsx`
+
+The top bar on every dashboard: the app name, the user's name and role, and the **Log out** button. Written once and reused by all three dashboards.
 
 ### The pages
 
 - **`LoginPage.jsx`**: keeps the email, password and error in **state** (`useState`). Each `<input>` is *controlled*: its value comes from state, and `onChange` updates the state. On submit, `event.preventDefault()` stops the browser from reloading, then we call `login()`. Success → go to `/dashboard`. Failure → show the server's message (e.g. "Invalid email or password").
 - **`RegisterPage.jsx`**: same idea, with name, email, password and a role dropdown (patient/doctor).
-- **`DashboardPage.jsx`**: shows the user's name, email and role, plus a **Log out** button. Appointments and the chatbot will go here later.
+- **`DashboardPage.jsx`**: doesn't show anything itself. It redirects to `"/" + user.role`, so a patient goes to `/patient`, a doctor to `/doctor`, an admin to `/admin`.
 
 Both login and register redirect to the dashboard if you're already logged in.
+
+### The dashboards and how to access the admin dashboard
+
+| Page | URL | Who | What it shows |
+|---|---|---|---|
+| `PatientDashboard.jsx` | `/patient` | patients | A welcome, the list of doctors (from `GET /api/users/doctors`), and a placeholder for appointments booked through the chatbot (next stage). |
+| `DoctorDashboard.jsx` | `/doctor` | doctors | Their profile, and a placeholder for the appointments patients will book (next stage). |
+| `AdminDashboard.jsx` | `/admin` | admins | Counts of users per role and a table of all users (from `GET /api/users`). |
+
+The patient and admin dashboards load their data with a `useEffect` that runs once when the page opens, calls `apiRequest`, and saves the answer in state.
+
+**How to open the admin dashboard.** Nobody can register as an admin (otherwise anyone could make themselves admin). To get admin access:
+
+1. **Demo admin:** run `npm run seed`, then log in with `admin@hospital.test` / `password123`. You land on `/admin`.
+2. **Promote your own account:** register normally, then in the MongoDB shell (see [section 12](#12-managing-users-in-the-database-with-docker)):
+   ```js
+   db.users.updateOne({ email: "you@example.com" }, { $set: { role: "admin" } })
+   ```
+   Refresh the app. `/dashboard` now sends you to `/admin`.
+
+What happens if a patient types `/admin` in the address bar? `ProtectedRoute` sees the wrong role and sends them back to `/patient`. And if they call `GET /api/users` directly (e.g. with curl), the backend answers `403`. The admin data is protected on both sides.
 
 ---
 
@@ -432,6 +493,7 @@ The frontend and backend talk using **HTTP requests** with **JSON** data. The fr
 | 201 | Created | Account created |
 | 400 | Bad request | Missing field, password too short |
 | 401 | Not authenticated | Wrong password, not logged in, expired token |
+| 403 | Forbidden | Logged in, but a patient asks for the admin-only user list |
 | 409 | Conflict | Email already registered |
 | 500 | Server error | Something unexpected broke |
 
@@ -518,10 +580,11 @@ So the server doesn't need to remember who is logged in: the token itself proves
 | **`sameSite: "lax"`** | The cookie isn't sent with form posts from other websites (CSRF protection). |
 | **`secure` in production** | On the live site, the cookie only travels over HTTPS. |
 | **Users can't register as admin** | Admin accounts only come from the seed script or the database. |
+| **`requireRole` on admin routes** | A patient or doctor can't get the list of all users, even by calling the API directly (403). |
 | **Checks on the server, not only the browser** | Frontend checks can be bypassed; backend checks can't. |
 | **`.env` not committed** | Secrets aren't published on GitHub. |
 
-Things we deliberately left out to keep the MVP simple (good next steps): rate limiting login attempts, stronger password rules, email verification, password reset, and role-based permissions on routes.
+Things we deliberately left out to keep the MVP simple (good next steps): rate limiting login attempts, stronger password rules, email verification, password reset, and letting admins manage users (change roles, disable accounts) from the dashboard.
 
 ---
 
@@ -643,7 +706,8 @@ cp backend/.env.example backend/.env    # create the settings file, then edit JW
 
 ### Try it
 
-1. Log in with `patient@hospital.test` / `password123` → you see the dashboard.
+1. Log in with `patient@hospital.test` / `password123` → you land on `/patient` and see the list of doctors. Type `/admin` in the address bar → you're sent back to `/patient`.
+1. Log out, then log in with `admin@hospital.test` / `password123` → you land on `/admin` and see all users. (`doctor@hospital.test` lands on `/doctor`.)
 2. Refresh the page → you're still logged in (the cookie + `/me`).
 3. Log out → back to the login page.
 4. Try `/dashboard` while logged out → redirected to `/login`.

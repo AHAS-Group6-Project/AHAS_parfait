@@ -26,3 +26,15 @@ export async function requireAuth(req, res, next) {
     return res.status(401).json({ message: "Invalid or expired session" });
   }
 }
+
+// Only lets the request through if the user has one of the given roles.
+// Always use it AFTER requireAuth, because it needs req.user.
+// Example: requireRole("admin")
+export function requireRole(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({ message: "You are not allowed to do this" });
+    }
+    next();
+  };
+}
