@@ -5,16 +5,43 @@ body {
   color: #1f2937;
 }
 
+/* The box that holds the login / register form */
 .card {
   max-width: 360px;
   margin: 60px auto;
-  padding: 24px;
+  padding: 28px 32px;
   background: white;
   border-radius: 8px;
+  
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* Small app name above the title */
+.app-name {
+  margin: 0;
+  color: #000000;
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.card h1 {
+  margin-bottom: 0;
+  font-size: 26px;
+}
+
+/* Short sentence under the title */
+.subtitle {
+  margin: 0 0 8px;
+  color: #6b7280;
+}
+
+.card a {
+  color: #0d9488;
+  font-weight: bold;
+  text-decoration: none;
 }
 
 /* On phones, keep a small space around the login/register card */
@@ -35,7 +62,7 @@ label {
 
 input,
 select {
-  padding: 8px;
+  padding: 10px;
   border: 1px solid #ccc;
   border-radius: 4px;
   font-size: 14px;
@@ -61,6 +88,12 @@ button {
 
 button:hover {
   background: #0f766e;
+}
+
+/* Grey button while waiting for the server */
+button:disabled {
+  background: #9ca3af;
+  cursor: not-allowed;
 }
 
 .error {

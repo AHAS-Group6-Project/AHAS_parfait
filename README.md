@@ -4,6 +4,8 @@ A MERN app (MongoDB, Express, React, Node) for booking hospital appointments wit
 
 **Current stage: authentication and role dashboards.** Users can register, log in and log out, and each role (patient, doctor, admin) gets its own dashboard. Appointments and the chatbot will be built on top of this.
 
+📘 **Learn the code, file by file and line by line** (every library, every module, ports, request flow, self-test questions): [docs/CODE-WALKTHROUGH.md](docs/CODE-WALKTHROUGH.md)
+
 📖 **Full explanation of the project** (tools and why we chose them, Docker, npm, Vite, React, how frontend and backend communicate, managing users in the database): [docs/PROJECT-GUIDE.md](docs/PROJECT-GUIDE.md)
 
 ## How to run
