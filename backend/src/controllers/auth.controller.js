@@ -1,63 +1,83 @@
-import { clearAuthCookie, setAuthCookie, signToken } from "../middleware/auth.js";
-import { HttpError } from "../middleware/error.js";
-import { assertEmail, assertPassword, assertString } from "../middleware/validate.js";
+import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
-function sendSession(res, user, status = 200) {
-  const token = signToken(user);
-  setAuthCookie(res, token);
-  res.status(status).json({ user, token });
+// Create a token for the user and store it in a cookie.
+// httpOnly means JavaScript in the browser cannot read the cookie (safer).
+function sendToken(res, user) {
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+  res.cookie("token", token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production", // on the live site, only send over HTTPS
+    sameSite: "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in milliseconds
+  });
 }
 
+// Remove the password before sending a user back to the browser.
+function publicUser(user) {
+  return { id: user._id, name: user.name, email: user.email, role: user.role };
+}
+
+// POST /api/auth/register
 export async function register(req, res) {
-  const { name, email, password, phone } = req.body;
-  assertString(name, "Name", 80);
-  assertEmail(email);
-  assertPassword(password);
+  try {
+    const { name, email, password, role } = req.body;
 
-  // Public sign-up always creates patients; doctors and admins are created by an admin.
-  const user = await User.create({ name, email, password, phone, role: "patient" });
-  sendSession(res, user, 201);
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: "Name, email and password are required" });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+    // Admins cannot sign up themselves, only patients and doctors.
+    if (role !== "patient" && role !== "doctor") {
+      return res.status(400).json({ message: "Role must be patient or doctor" });
+    }
+
+    const existingUser = await User.findOne({ email: email.toLowerCase() });
+    if (existingUser) {
+      return res.status(409).json({ message: "Email is already registered" });
+    }
+
+    const user = await User.create({ name, email, password, role });
+    sendToken(res, user);
+    res.status(201).json({ user: publicUser(user) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
 }
 
+// POST /api/auth/login
 export async function login(req, res) {
-  const { email, password } = req.body;
-  if (!email || !password) throw new HttpError(400, "Email and password are required");
+  try {
+    const { email, password } = req.body;
 
-  const user = await User.findOne({ email: String(email).toLowerCase() }).select("+password");
-  if (!user || !(await user.comparePassword(String(password)))) throw new HttpError(401, "Invalid email or password");
-  if (!user.isActive) throw new HttpError(403, "This account has been disabled");
+    if (!email || !password) {
+      return res.status(400).json({ message: "Email and password are required" });
+    }
 
-  sendSession(res, user);
+    const user = await User.findOne({ email: email.toLowerCase() });
+    // Same message for "no user" and "wrong password", so attackers can't guess emails.
+    if (!user || !(await user.comparePassword(password))) {
+      return res.status(401).json({ message: "Invalid email or password" });
+    }
+
+    sendToken(res, user);
+    res.json({ user: publicUser(user) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
 }
 
-export function logout(_req, res) {
-  clearAuthCookie(res);
+// POST /api/auth/logout
+export function logout(req, res) {
+  res.clearCookie("token");
   res.json({ message: "Logged out" });
 }
 
+// GET /api/auth/me  (protected: requireAuth runs first and sets req.user)
 export function me(req, res) {
-  res.json({ user: req.user });
-}
-
-export async function updateMe(req, res) {
-  const { name, phone, bio } = req.body;
-  if (name !== undefined) {
-    assertString(name, "Name", 80);
-    req.user.name = name;
-  }
-  if (phone !== undefined) req.user.phone = String(phone);
-  if (bio !== undefined && req.user.role === "doctor") req.user.bio = String(bio);
-  await req.user.save();
-  res.json({ user: req.user });
-}
-
-export async function changePassword(req, res) {
-  const { currentPassword, newPassword } = req.body;
-  const user = await User.findById(req.user._id).select("+password");
-  if (!(await user.comparePassword(String(currentPassword || "")))) throw new HttpError(400, "Current password is incorrect");
-  assertPassword(newPassword);
-  user.password = newPassword;
-  await user.save();
-  sendSession(res, user);
+  res.json({ user: publicUser(req.user) });
 }

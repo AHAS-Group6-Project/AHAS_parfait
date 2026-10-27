@@ -1,49 +1,27 @@
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 
-export const ROLES = ["patient", "doctor", "admin"];
-
-export const SPECIALTIES = [
-  "General Medicine",
-  "Cardiology",
-  "Dermatology",
-  "Neurology",
-  "Orthopedics",
-  "Pediatrics",
-  "Gastroenterology",
-  "ENT",
-  "Psychiatry",
-];
-
+// The shape of a user document in the "users" collection.
 const userSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true, maxlength: 80 },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    password: { type: String, required: true, minlength: 8, select: false },
-    role: { type: String, enum: ROLES, default: "patient" },
-    phone: { type: String, trim: true, default: "" },
-    specialty: { type: String, enum: [...SPECIALTIES, null], default: null },
-    bio: { type: String, trim: true, maxlength: 500, default: "" },
-    isActive: { type: Boolean, default: true },
+    name: { type: String, required: true },
+    email: { type: String, required: true, unique: true, lowercase: true },
+    password: { type: String, required: true },
+    role: { type: String, enum: ["patient", "doctor", "admin"], default: "patient" },
   },
-  { timestamps: true }
+  { timestamps: true } // adds createdAt and updatedAt automatically
 );
 
+// Before saving, replace the plain password with a hashed one.
+// We never store the real password in the database.
 userSchema.pre("save", async function () {
-  if (!this.isModified("password")) return;
-  this.password = await bcrypt.hash(this.password, 12);
+  if (!this.isModified("password")) return; // only hash when the password changed
+  this.password = await bcrypt.hash(this.password, 10);
 });
 
-userSchema.methods.comparePassword = function (candidate) {
-  return bcrypt.compare(candidate, this.password);
+// Check a password typed at login against the stored hash.
+userSchema.methods.comparePassword = function (plainPassword) {
+  return bcrypt.compare(plainPassword, this.password);
 };
-
-userSchema.set("toJSON", {
-  transform(_doc, ret) {
-    delete ret.password;
-    delete ret.__v;
-    return ret;
-  },
-});
 
 export default mongoose.model("User", userSchema);

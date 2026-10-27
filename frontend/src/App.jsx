@@ -1,38 +1,28 @@
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
-import { GuestRoute, ProtectedRoute } from "./components/RouteGuards";
-import AuthProvider from "./context/AuthProvider";
-import DashboardLayout from "./layouts/DashboardLayout";
-import AuthPage from "./pages/AuthPage";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import ProtectedRoute from "./components/ProtectedRoute";
+import { AuthProvider } from "./context/AuthContext";
 import DashboardPage from "./pages/DashboardPage";
-import LandingPage from "./pages/LandingPage";
-import ProfilePage from "./pages/ProfilePage";
+import LoginPage from "./pages/LoginPage";
+import RegisterPage from "./pages/RegisterPage";
 
-function NotFound() {
-  return (
-    <div className="center-page stack">
-      <h1>Page not found</h1>
-      <Link to="/" className="btn btn-primary">Back home</Link>
-    </div>
-  );
-}
-
+// Which page to show for each URL.
 export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<LandingPage />} />
-          <Route element={<GuestRoute />}>
-            <Route path="/login" element={<AuthPage mode="login" />} />
-            <Route path="/register" element={<AuthPage mode="register" />} />
-          </Route>
-          <Route element={<ProtectedRoute />}>
-            <Route path="/dashboard" element={<DashboardLayout />}>
-              <Route index element={<DashboardPage />} />
-              <Route path="profile" element={<ProfilePage />} />
-            </Route>
-          </Route>
-          <Route path="*" element={<NotFound />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <DashboardPage />
+              </ProtectedRoute>
+            }
+          />
+          {/* Any other URL goes to the dashboard (which sends guests to login). */}
+          <Route path="*" element={<Navigate to="/dashboard" />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

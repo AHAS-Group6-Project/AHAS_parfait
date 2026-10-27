@@ -1,11 +1,10 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Same-origin /api calls let the httpOnly auth cookie flow without CORS tricks.
+    // Send every /api request to the Express backend on port 5000.
     proxy: {
       '/api': 'http://localhost:5000',
     },

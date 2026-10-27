@@ -1,22 +1,24 @@
 import cookieParser from "cookie-parser";
-import cors from "cors";
 import express from "express";
-import helmet from "helmet";
-import { env } from "./config/env.js";
-import { errorHandler, notFound } from "./middleware/error.js";
-import routes from "./routes/index.js";
+import { connectDB } from "./config/db.js";
+import authRoutes from "./routes/auth.routes.js";
 
+// The Express app. It is used in two places:
+// - server.js runs it on your computer (npm run dev:api)
+// - api/index.js runs it on Vercel
 const app = express();
 
-app.set("trust proxy", 1);
-app.use(helmet());
-app.use(cors({ origin: env.clientUrl, credentials: true }));
-app.use(express.json({ limit: "100kb" }));
-app.use(cookieParser());
+app.use(express.json()); // lets us read JSON from req.body
+app.use(cookieParser()); // lets us read cookies from req.cookies
 
-app.use("/api", routes);
+// Make sure the database is connected before handling any request.
+// (On Vercel the server can start fresh for a request, so we check every time.)
+app.use(async (req, res, next) => {
+  await connectDB();
+  next();
+});
 
-app.use(notFound);
-app.use(errorHandler);
+// All auth routes start with /api/auth (e.g. /api/auth/login).
+app.use("/api/auth", authRoutes);
 
 export default app;
