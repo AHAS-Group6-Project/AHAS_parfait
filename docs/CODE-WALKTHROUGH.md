@@ -1938,11 +1938,13 @@ Still plain CSS, now organized in 11 numbered sections. New ideas used:
 
 | Idea | Example |
 |---|---|
-| **CSS variables** | `:root { --primary: #0f766e; }` then `color: var(--primary)`: each color is defined once |
+| **CSS variables** | `:root { --primary: #0284c7; }` then `color: var(--primary)`: each color is defined once. Changing the whole color scheme (for example from teal to sky blue) only means changing these few lines |
 | **Grid layout** | `display: grid; grid-template-columns: repeat(4, 1fr)`: four equal columns (stat cards, features) |
 | **Sticky** | `position: sticky; top: 0`: the landing page header and the sidebar stay visible when scrolling |
 | **Responsive** | `@media (max-width: 900px)`: the sidebar becomes a bar at the top, grids become one column |
 | **No gradients** | Every background is a single solid color |
+
+**Color scheme (white and sky blue):** `--primary: #0284c7` (buttons, links, active menu item), `--primary-hover: #0369a1` (darker, on hover), `--primary-light: #e0f2fe` and `--primary-lighter: #f0f9ff` (light sky backgrounds: icons, selected items, footer), white cards on a light grey page (`#f5f7fa`). The buttons use a slightly deep sky blue so white text on them stays easy to read.
 
 ## 11.3 Test yourself (full system)
 

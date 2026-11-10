@@ -10,10 +10,10 @@
 
 /* Every color is defined once here and reused with var(--name). */
 :root {
-  --primary: #0f766e;
-  --primary-hover: #115e59;
-  --primary-light: #e6f4f2;
-  --navy: #0f2a3d;
+  --primary: #0284c7; /* sky blue */
+  --primary-hover: #0369a1;
+  --primary-light: #e0f2fe;
+  --primary-lighter: #f0f9ff;
   --text: #0f172a;
   --muted: #5b6b7c;
   --border: #e3e8ee;
@@ -409,12 +409,13 @@ a:hover {
 }
 
 .cta-band p {
-  color: #d1ece9;
+  color: var(--primary-light);
 }
 
 .site-footer {
-  background: var(--navy);
-  color: #b6c2cf;
+  background: var(--primary-lighter);
+  border-top: 1px solid var(--primary-light);
+  color: var(--muted);
   padding: 48px 0 32px;
   font-size: 14px;
 }
@@ -425,11 +426,10 @@ a:hover {
   gap: 32px;
   flex-wrap: wrap;
   padding-bottom: 28px;
-  border-bottom: 1px solid #23415a;
+  border-bottom: 1px solid var(--primary-light);
 }
 
 .site-footer .logo {
-  color: var(--white);
   margin-bottom: 10px;
 }
 
@@ -439,7 +439,7 @@ a:hover {
 }
 
 .site-footer a {
-  color: #d5dee7;
+  color: var(--text);
 }
 
 .footer-bottom {
@@ -518,8 +518,8 @@ a:hover {
 }
 
 .badge-patient {
-  background: #eff8ff;
-  color: #175cd3;
+  background: #eef4ff;
+  color: #3538cd;
 }
 
 .badge-doctor {
@@ -605,8 +605,8 @@ a:hover {
 }
 
 .btn-white:hover {
-  background: #f0f7f6;
-  border-color: #f0f7f6;
+  background: var(--primary-lighter);
+  border-color: var(--primary-lighter);
 }
 
 .btn-danger {
@@ -650,7 +650,7 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.15);
 }
 
 .hint {
@@ -775,7 +775,7 @@ textarea:focus {
 }
 
 .auth-side p {
-  color: #d1ece9;
+  color: var(--primary-light);
   max-width: 440px;
   margin-bottom: 28px;
 }
@@ -785,7 +785,7 @@ textarea:focus {
 }
 
 .auth-side .check-list .icon {
-  color: #a7e0d9;
+  color: #bae6fd;
 }
 
 @media (max-width: 900px) {
