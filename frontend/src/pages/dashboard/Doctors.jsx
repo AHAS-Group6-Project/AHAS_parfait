@@ -67,7 +67,7 @@ export default function Doctors() {
                   <div className="person-sub">{d.email}</div>
                 </div>
               </div>
-              {/* Patients can book directly: the assistant opens with this doctor already chosen */}
+              {/* Patients can book directly: the chatbot opens with this doctor already chosen */}
               {user.role === "patient" && (
                 <Link to={`/dashboard/book?doctor=${d._id}`} className="btn btn-outline btn-block">
                   Book appointment

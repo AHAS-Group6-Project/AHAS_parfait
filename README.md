@@ -1,12 +1,12 @@
 # AHAS: Agentic Hospital Appointment System
 
-A MERN application (MongoDB, Express, React, Node.js) for booking hospital appointments. Patients describe their symptoms to a booking assistant, which suggests the right specialty and the doctors who practise it, then book a free time slot. Doctors manage their schedule, and administrators manage users and follow activity across the hospital.
+A chatbot hospital appointment system built with the MERN stack (MongoDB, Express, React, Node.js). Patients describe their symptoms to a booking chatbot, which suggests the right specialty and the doctors who practise it, then book a free time slot. Doctors manage their schedule, and administrators manage users and follow activity across the hospital.
 
 ## Features
 
 | | |
 |---|---|
-| **Landing page** | Presentation of the system, its features, the specialties and how it works |
+| **Landing page** | Hero with a doctor photo, a sample conversation between a patient and the chatbot, features, how it works, roles and specialties |
 | **Accounts** | Register as a patient or a doctor (with a specialty), log in, stay logged in, log out |
 | **Booking assistant** | A guided chat: symptoms → suggested specialty → doctor → date → free time slot → confirmation. Flags emergency words and advises calling emergency services |
 | **Patients** | Overview with the next appointment, booking assistant, list of appointments with cancel, directory of doctors by specialty |

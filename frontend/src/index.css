@@ -1,7 +1,7 @@
 /* ==========================================================================
    AHAS stylesheet
    1. Colors and base      5. Buttons and forms     9. Tables
-   2. Logo and icons       6. Auth pages           10. Booking assistant
+   2. Logo and icons       6. Auth pages           10. Booking chatbot
    3. Landing page         7. Dashboard layout     11. Small helpers
    4. Badges               8. Cards and stats
    ========================================================================== */
@@ -273,7 +273,7 @@ a:hover {
   font-weight: 600;
 }
 
-/* "Online" with a small dot (booking assistant header) */
+/* "Online" with a small dot (booking chatbot header) */
 .online {
   display: flex;
   align-items: center;
@@ -293,6 +293,133 @@ a:hover {
 
 .section {
   padding: 80px 0;
+  scroll-margin-top: 68px; /* when a menu link scrolls here, stop below the fixed header */
+}
+
+/* ---------- Chatbot demo (landing page) ---------- */
+
+.demo-section {
+  background: var(--primary-lighter);
+  border-bottom: 1px solid var(--primary-light);
+}
+
+.section-title-center {
+  margin: 0 auto 40px;
+  text-align: center;
+}
+
+.demo-chat {
+  max-width: 780px;
+  margin: 0 auto;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+}
+
+.demo-chat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.demo-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 28px 24px;
+  background: var(--background);
+}
+
+/* One line of the conversation: the bot's avatar + its bubble, or the patient's bubble on the right */
+.demo-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.demo-row-user {
+  justify-content: flex-end;
+}
+
+.bot-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--white);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.demo-messages .message {
+  max-width: 72%;
+  font-size: 15px;
+  padding: 12px 16px;
+}
+
+/* Extra content under a bot message: choice buttons or a booking summary */
+.demo-extra {
+  margin: 10px 0 0 44px; /* lines up with the bot's bubbles, after the avatar */
+}
+
+.demo-extra .option {
+  cursor: default;
+}
+
+/* A time that is already taken (greyed out) */
+.demo-extra .option-taken {
+  border-color: var(--border);
+  color: #a3adb8;
+}
+
+.demo-summary {
+  max-width: 420px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 16px;
+}
+
+.demo-summary .summary-row:last-child {
+  border-bottom: none;
+}
+
+.demo-input {
+  display: flex;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+}
+
+.demo-cta {
+  text-align: center;
+  margin-top: 32px;
+}
+
+@media (max-width: 600px) {
+  .demo-chat-header,
+  .demo-input {
+    padding: 14px 16px;
+  }
+  .demo-messages {
+    padding: 20px 14px;
+  }
+  .demo-messages .message {
+    max-width: 88%;
+    font-size: 14px;
+  }
+  .bot-avatar {
+    display: none;
+  }
+  .demo-extra {
+    margin: 10px 0 0;
+  }
 }
 
 .section-white {
@@ -1401,7 +1528,7 @@ tr:last-child td {
   margin-top: 4px;
 }
 
-/* ---------- 10. Booking assistant ---------- */
+/* ---------- 10. Booking chatbot ---------- */
 
 .chat {
   display: flex;

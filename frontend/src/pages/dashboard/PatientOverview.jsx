@@ -81,7 +81,7 @@ export default function PatientOverview() {
             ) : (
               <div className="empty">
                 <strong>No upcoming appointment</strong>
-                Use the booking assistant to find the right doctor.
+                Chat with the booking chatbot to find the right doctor.
                 <div>
                   <Link to="/dashboard/book" className="btn btn-sm">
                     Book now
@@ -128,7 +128,7 @@ export default function PatientOverview() {
                 <Icon name="chat" />
               </span>
               <div>
-                <div className="person-name">Talk to the assistant</div>
+                <div className="person-name">Chat with the chatbot</div>
                 <div className="person-sub">Describe your symptoms and book</div>
               </div>
             </Link>

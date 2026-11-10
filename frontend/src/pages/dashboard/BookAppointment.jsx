@@ -5,14 +5,14 @@ import Icon from "../../components/Icon";
 import { useAuth } from "../../context/AuthContext";
 import { formatDate, today } from "../../utils";
 
-// The booking assistant: a guided chat that goes through these steps:
+// The booking chatbot: a guided chat that goes through these steps:
 // "symptoms" -> "doctor" -> "date" -> "time" -> "confirm" -> "done"
 export default function BookAppointment() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams(); // ?doctor=<id> when coming from "Find a doctor"
 
   const firstName = user.name.split(" ")[0];
-  const welcome = `Hello ${firstName}. I am the AHAS booking assistant.\nDescribe your symptoms or the reason for your visit, and I will suggest the right specialist.`;
+  const welcome = `Hello ${firstName}. I am the AHAS booking chatbot.\nDescribe your symptoms or the reason for your visit, and I will suggest the right specialist.`;
 
   const [messages, setMessages] = useState([{ from: "bot", text: welcome }]);
   const [step, setStep] = useState("symptoms");
@@ -186,7 +186,7 @@ export default function BookAppointment() {
       <div className="page-header">
         <div>
           <h2>Book an appointment</h2>
-          <p>The assistant will guide you from your symptoms to a confirmed time slot.</p>
+          <p>The chatbot will guide you from your symptoms to a confirmed time slot.</p>
         </div>
         <button className="btn btn-outline" onClick={restart}>
           Start over
@@ -201,7 +201,7 @@ export default function BookAppointment() {
                 <Icon name="chat" />
               </span>
               <div>
-                <div className="person-name">Booking assistant</div>
+                <div className="person-name">AHAS Chatbot</div>
                 <div className="person-sub">Guides you step by step</div>
               </div>
             </div>
@@ -332,7 +332,7 @@ export default function BookAppointment() {
           <div className="alert alert-warning">
             <Icon name="alert" size={16} />
             <span>
-              The assistant gives orientation only, not a diagnosis. In an emergency, call your local emergency number.
+              The chatbot gives orientation only, not a diagnosis. In an emergency, call your local emergency number.
             </span>
           </div>
         </div>

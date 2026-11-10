@@ -8,7 +8,7 @@ import Logo from "./Logo";
 const MENU = {
   patient: [
     { to: "/dashboard", label: "Overview", icon: "home" },
-    { to: "/dashboard/book", label: "Book appointment", icon: "chat" },
+    { to: "/dashboard/book", label: "Book with chatbot", icon: "chat" },
     { to: "/dashboard/appointments", label: "My appointments", icon: "calendar" },
     { to: "/dashboard/doctors", label: "Find a doctor", icon: "doctor" },
   ],

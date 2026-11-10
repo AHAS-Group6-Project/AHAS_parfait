@@ -4,11 +4,59 @@ import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import { useAuth } from "../context/AuthContext";
 
+// The sample conversation shown in the "chatbot in action" section.
+// "options" are buttons shown under a message (the selected one is highlighted),
+// "summary" is the booking summary card.
+const DEMO_CHAT = [
+  {
+    from: "bot",
+    text: "Hello, I am the AHAS booking chatbot. Describe your symptoms or the reason for your visit, and I will find the right specialist for you.",
+  },
+  {
+    from: "user",
+    text: "Hi. For about a week I have felt tightness in my chest when I climb stairs, and sometimes my heart races.",
+  },
+  {
+    from: "bot",
+    text: "Thank you for explaining. Based on what you describe, a Cardiology specialist is the best fit. Here is the cardiologist available:",
+    options: [{ label: "Dr. Daniel Mensah · Cardiology", selected: true }],
+  },
+  { from: "user", text: "Dr. Daniel Mensah, please." },
+  {
+    from: "bot",
+    text: "When would you like to see Dr. Mensah? These times are free on Thursday:",
+    options: [
+      { label: "09:00" },
+      { label: "09:30", disabled: true },
+      { label: "10:30", selected: true },
+      { label: "11:00" },
+      { label: "14:00", disabled: true },
+      { label: "15:30" },
+    ],
+  },
+  { from: "user", text: "10:30 works for me." },
+  {
+    from: "bot",
+    text: "Please confirm your appointment:",
+    summary: [
+      ["Doctor", "Dr. Daniel Mensah"],
+      ["Specialty", "Cardiology"],
+      ["Date", "Thursday, 10:30"],
+      ["Reason", "Chest tightness when climbing stairs"],
+    ],
+  },
+  { from: "user", text: "Confirm." },
+  {
+    from: "bot",
+    text: "Your appointment is booked. Dr. Mensah will confirm it shortly, and you can follow it in My appointments.",
+  },
+];
+
 const FEATURES = [
   {
     icon: "chat",
-    title: "Booking assistant",
-    text: "Describe your symptoms in your own words. The assistant suggests the right specialty and the doctors who practise it.",
+    title: "Booking chatbot",
+    text: "Describe your symptoms in your own words. The chatbot suggests the right specialty and the doctors who practise it.",
   },
   {
     icon: "clock",
@@ -33,8 +81,8 @@ const STEPS = [
     text: "Sign up as a patient in under a minute. Doctors register with their specialty.",
   },
   {
-    title: "Describe your symptoms",
-    text: "The assistant points you to the right specialist and shows the doctors available.",
+    title: "Chat with the chatbot",
+    text: "Describe your symptoms. The chatbot points you to the right specialist and shows the doctors available.",
   },
   {
     title: "Pick a time and book",
@@ -45,7 +93,7 @@ const STEPS = [
 const ROLES = [
   {
     title: "For patients",
-    points: ["Guided booking with the assistant", "Directory of doctors by specialty", "Upcoming and past appointments"],
+    points: ["Book by chatting with the chatbot", "Directory of doctors by specialty", "Upcoming and past appointments"],
   },
   {
     title: "For doctors",
@@ -78,6 +126,7 @@ export default function LandingPage() {
         <div className="container">
           <Logo />
           <nav className="site-nav">
+            <a href="#chatbot">Chatbot</a>
             <a href="#features">Features</a>
             <a href="#how-it-works">How it works</a>
             <a href="#specialties">Specialties</a>
@@ -104,20 +153,20 @@ export default function LandingPage() {
       <section className="hero">
         <div className="container">
           <div>
-            <span className="eyebrow">Hospital appointment system</span>
-            <h1>See the right doctor, without the waiting-room queue.</h1>
+            <span className="eyebrow">Chatbot hospital appointment system</span>
+            <h1>Book your hospital appointment in one conversation.</h1>
             <p className="hero-text">
-              Describe your symptoms to our booking assistant, get matched with the right specialty, and book an
-              available time slot in under a minute.
+              Chat with the AHAS booking chatbot: describe your symptoms, get matched with the right specialist, and
+              book a free time slot in under a minute.
             </p>
             <div className="hero-actions">
-              <Link to="/register" className="btn btn-lg">
-                Create a free account
+              <Link to={user ? "/dashboard" : "/register"} className="btn btn-lg">
+                Start chatting
                 <Icon name="arrow" size={16} />
               </Link>
-              <Link to="/login" className="btn btn-lg btn-outline">
-                Log in
-              </Link>
+              <a href="#chatbot" className="btn btn-lg btn-outline">
+                See how it works
+              </a>
             </div>
             <div className="hero-points">
               <span>
@@ -141,7 +190,7 @@ export default function LandingPage() {
                 <Icon name="chat" />
               </span>
               <div>
-                <div className="float-label">Assistant suggestion</div>
+                <div className="float-label">Chatbot suggestion</div>
                 <div className="float-value">Cardiology specialist</div>
               </div>
             </div>
@@ -155,6 +204,92 @@ export default function LandingPage() {
                 <div className="float-value">Thu, 10:00 &middot; Cardiology</div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* A sample conversation between a patient and the chatbot */}
+      <section className="section demo-section" id="chatbot">
+        <div className="container">
+          <div className="section-title section-title-center">
+            <span className="eyebrow">The chatbot in action</span>
+            <h2>From symptoms to a booked appointment, in one chat</h2>
+            <p>Here is how a patient books a visit with the AHAS chatbot.</p>
+          </div>
+
+          <div className="demo-chat">
+            <div className="demo-chat-header">
+              <div className="person">
+                <span className="bot-avatar">
+                  <Icon name="chat" />
+                </span>
+                <div>
+                  <div className="person-name">AHAS Chatbot</div>
+                  <div className="person-sub">Hospital appointment booking</div>
+                </div>
+              </div>
+              <span className="online">Online</span>
+            </div>
+
+            <div className="demo-messages">
+              {DEMO_CHAT.map((message, index) => (
+                <div key={index}>
+                  {message.from === "bot" ? (
+                    <div className="demo-row">
+                      <span className="bot-avatar">
+                        <Icon name="chat" size={16} />
+                      </span>
+                      <div className="message message-bot">{message.text}</div>
+                    </div>
+                  ) : (
+                    <div className="demo-row demo-row-user">
+                      <div className="message message-user">{message.text}</div>
+                    </div>
+                  )}
+
+                  {message.options && (
+                    <div className="demo-extra chat-options">
+                      {message.options.map((option) => (
+                        <span
+                          key={option.label}
+                          className={
+                            "option" + (option.selected ? " selected" : "") + (option.disabled ? " option-taken" : "")
+                          }
+                        >
+                          {option.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {message.summary && (
+                    <div className="demo-extra demo-summary">
+                      {message.summary.map(([label, value]) => (
+                        <div className="summary-row" key={label}>
+                          <span>{label}</span>
+                          <span>{value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Looks like the real chat input, but this is only a demo */}
+            <div className="demo-input">
+              <input placeholder="Describe your symptoms..." disabled />
+              <button className="btn" disabled>
+                Send
+              </button>
+            </div>
+          </div>
+
+          <div className="demo-cta">
+            <Link to={user ? "/dashboard" : "/register"} className="btn btn-lg">
+              Try the chatbot
+              <Icon name="arrow" size={16} />
+            </Link>
           </div>
         </div>
       </section>
@@ -227,7 +362,7 @@ export default function LandingPage() {
           <div className="section-title">
             <span className="eyebrow">Specialties</span>
             <h2>Specialists across {SPECIALTIES.length} departments</h2>
-            <p>Not sure which one you need? The booking assistant will suggest it for you.</p>
+            <p>Not sure which one you need? The chatbot will suggest it for you.</p>
           </div>
           <div className="specialty-grid">
             {SPECIALTIES.map((specialty) => (
@@ -244,7 +379,7 @@ export default function LandingPage() {
         <div className="container">
           <div>
             <h2>Ready to book your next appointment?</h2>
-            <p>Create your account and talk to the booking assistant today.</p>
+            <p>Create your account and start chatting with the booking chatbot today.</p>
           </div>
           <Link to="/register" className="btn btn-lg btn-white">
             Get started
@@ -257,7 +392,7 @@ export default function LandingPage() {
           <div className="footer-top">
             <div>
               <Logo />
-              <p style={{ maxWidth: 380 }}>Agentic Hospital Appointment System. Online booking for patients, doctors and hospital staff.</p>
+              <p style={{ maxWidth: 380 }}>Agentic Hospital Appointment System. A chatbot that books hospital appointments for patients, with dashboards for doctors and hospital staff.</p>
             </div>
             <div className="footer-links">
               <a href="#features">Features</a>
@@ -268,7 +403,7 @@ export default function LandingPage() {
           </div>
           <div className="footer-bottom">
             <span>&copy; {new Date().getFullYear()} Agentic Hospital Appointment System</span>
-            <span>The assistant gives orientation only, not a diagnosis. In an emergency, call your local emergency number.</span>
+            <span>The chatbot gives orientation only, not a diagnosis. In an emergency, call your local emergency number.</span>
           </div>
         </div>
       </footer>

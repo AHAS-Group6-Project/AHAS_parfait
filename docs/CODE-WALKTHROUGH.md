@@ -1930,6 +1930,8 @@ The conversation is a **step machine**. The variable `step` says where we are, a
 
 - The landing page's content (features, steps, roles, specialties) is stored in arrays at the top of the file and drawn with `.map`, so changing a text doesn't require touching the layout. Links to sections use normal anchors (`href="#features"` scrolls to `id="features"`).
 - If you're already logged in, the header shows "Open dashboard" instead of Log in / Get started.
+- **The hero photo** is imported like code: `import heroDoctor from "../assets/hero-doctor.jpg"`. Vite copies the image into the build and gives back its URL, used in `<img src={heroDoctor} />`. The two small cards over it are positioned with `position: absolute` inside the `.hero-visual` box (which is `position: relative`).
+- **The chatbot demo section** (`id="chatbot"`) is a sample conversation stored in the `DEMO_CHAT` array: each item has `from` ("bot" or "user"), `text`, and optionally `options` (buttons, with `selected` or `disabled`) or `summary` (rows of the booking summary). The JSX loops over it with `.map` and draws a bot bubble (with the round avatar) or a patient bubble. It's only a picture of the real chat: nothing is sent to the server.
 - `Icon.jsx` draws simple line icons with SVG paths (`<Icon name="calendar" />`), so no icon library is needed.
 
 ### Styling (`index.css`)

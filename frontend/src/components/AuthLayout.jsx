@@ -13,7 +13,7 @@ export default function AuthLayout({ children }) {
 
       <aside className="auth-side">
         <h2>Book the right specialist in under a minute.</h2>
-        <p>Our booking assistant reads your symptoms, suggests a specialty and shows the doctors who are free.</p>
+        <p>Our booking chatbot reads your symptoms, suggests a specialty and shows the doctors who are free.</p>
         <ul className="check-list">
           <li>
             <Icon name="check" size={16} /> Real-time availability for every doctor
