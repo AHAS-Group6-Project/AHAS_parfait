@@ -1,4 +1,4 @@
-# Project Guide: Agentic Hospital Appointment System
+# Project Guide: Chatbot Hospital Appointment System
 
 This guide explains everything in the project, from the browser to the database: the tools we use and why we chose them, how each file works, how the frontend and backend talk to each other, how Docker runs the database, and how to add and view users.
 

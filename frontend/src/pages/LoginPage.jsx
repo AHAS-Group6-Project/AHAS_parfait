@@ -25,13 +25,15 @@ export default function LoginPage() {
       navigate("/dashboard");
     } catch (err) {
       setError(err.message);
+      setPassword(""); // never leave a wrong password in the form
       setLoading(false);
     }
   }
 
   return (
     <AuthLayout>
-      <form className="auth-form" onSubmit={handleSubmit}>
+      {/* autoComplete="off": ask the browser not to fill in or remember these fields */}
+      <form className="auth-form" onSubmit={handleSubmit} autoComplete="off">
         <h1>Log in</h1>
         <p className="lead">Welcome back. Enter your details to access your account.</p>
 
@@ -48,6 +50,7 @@ export default function LoginPage() {
             id="email"
             type="email"
             placeholder="you@example.com"
+            autoComplete="off"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -60,6 +63,7 @@ export default function LoginPage() {
             id="password"
             type="password"
             placeholder="Your password"
+            autoComplete="new-password" // browsers ignore "off" on passwords, but don't fill a "new" password
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required

@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 
-// The AHAS logo: a medical cross in a square, and the name. Clicking it goes home.
+// The CHAS logo: a medical cross in a square, and the name. Clicking it goes home.
 export default function Logo({ to = "/" }) {
   return (
     <Link to={to} className="logo">
@@ -9,7 +9,7 @@ export default function Logo({ to = "/" }) {
           <path d="M9 2h6v7h7v6h-7v7H9v-7H2V9h7z" />
         </svg>
       </span>
-      AHAS
+      CHAS
     </Link>
   );
 }

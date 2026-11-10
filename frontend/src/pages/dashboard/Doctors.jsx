@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest } from "../../api";
+import { CHATBOT_ENABLED } from "../../config";
 import { useAuth } from "../../context/AuthContext";
 import { initials } from "../../utils";
 
@@ -68,11 +69,16 @@ export default function Doctors() {
                 </div>
               </div>
               {/* Patients can book directly: the chatbot opens with this doctor already chosen */}
-              {user.role === "patient" && (
-                <Link to={`/dashboard/book?doctor=${d._id}`} className="btn btn-outline btn-block">
-                  Book appointment
-                </Link>
-              )}
+              {user.role === "patient" &&
+                (CHATBOT_ENABLED ? (
+                  <Link to={`/dashboard/book?doctor=${d._id}`} className="btn btn-outline btn-block">
+                    Book appointment
+                  </Link>
+                ) : (
+                  <button className="btn btn-outline btn-block" disabled>
+                    Online booking coming soon
+                  </button>
+                ))}
             </div>
           ))}
         </div>

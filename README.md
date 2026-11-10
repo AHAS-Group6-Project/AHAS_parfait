@@ -1,4 +1,4 @@
-# AHAS: Agentic Hospital Appointment System
+# CHAS: Chatbot Hospital Appointment System
 
 A chatbot hospital appointment system built with the MERN stack (MongoDB, Express, React, Node.js). Patients describe their symptoms to a booking chatbot, which suggests the right specialty and the doctors who practise it, then book a free time slot. Doctors manage their schedule, and administrators manage users and follow activity across the hospital.
 
@@ -8,11 +8,29 @@ A chatbot hospital appointment system built with the MERN stack (MongoDB, Expres
 |---|---|
 | **Landing page** | Hero with a doctor photo, a sample conversation between a patient and the chatbot, features, how it works, roles and specialties |
 | **Accounts** | Register as a patient or a doctor (with a specialty), log in, stay logged in, log out |
-| **Booking assistant** | A guided chat: symptoms → suggested specialty → doctor → date → free time slot → confirmation. Flags emergency words and advises calling emergency services |
-| **Patients** | Overview with the next appointment, booking assistant, list of appointments with cancel, directory of doctors by specialty |
+| **Booking chatbot** | **Under development: turned off in the dashboard for now** (switch `CHATBOT_ENABLED` in [frontend/src/config.js](frontend/src/config.js)). When on: a guided chat from symptoms → suggested specialty → doctor → date → free time slot → confirmation, which flags emergency words |
+| **Patients** | Overview with the next appointment, list of appointments with cancel, directory of doctors by specialty, and the chatbot page (shows "under development" for now) |
 | **Doctors** | Overview with today's schedule and requests to confirm, full schedule with Confirm / Complete (with notes) / Cancel |
 | **Administrators** | Hospital overview (counts, appointments by status, recent bookings, newest users), all appointments, user management (add doctors and admins, delete accounts) |
-| **Security** | bcrypt password hashing, JWT in an httpOnly cookie, role checks on every protected endpoint |
+| **Security** | See [Security](#security) below |
+
+## Security
+
+| Protection | How | Protects against |
+|---|---|---|
+| Passwords hashed | bcrypt (cost 10) in the User model | Stolen database: no readable passwords |
+| Strong passwords | At least 8 characters with a letter and a number (checked in the browser and on the server) | Easy-to-guess passwords |
+| Login token in an httpOnly cookie | JWT, valid 1 day, `httpOnly`, `secure` (HTTPS) on the live site, `sameSite: lax` | Token theft by scripts (XSS), cross-site requests (CSRF) |
+| Login attempt limit | `express-rate-limit`: 10 login/register attempts per 15 minutes per address | Password guessing (brute force) |
+| Input checks | Email format, text-only email and password at login | Bad data, NoSQL injection (sending a database command instead of an email) |
+| Same error for wrong email and wrong password | Login controller | Finding out which emails have accounts |
+| Role checks on the server | `requireAuth` and `requireRole` on every protected route | Patients or doctors reaching admin data, even by calling the API directly |
+| Security headers | `helmet` on the API, the same headers plus a Content Security Policy on the website (`vercel.json`) | Clickjacking, content-type tricks, loading scripts from other sites |
+| No caching of API answers | `Cache-Control: no-store` | Personal data left in the browser or proxy caches |
+| No autofill of login forms | HTML `autocomplete="off"` on forms and emails, `autocomplete="new-password"` on passwords; the password is cleared after a failed attempt | Credentials appearing in the form for the next person using the computer |
+| Secrets outside the code | `.env` (local, not in git), Vercel environment variables (live), `.vercelignore` | Secrets published on GitHub or uploaded by mistake |
+
+The app never stores the email or password in the browser. If a browser's own password manager already saved them, remove them in the browser's settings (Edge or Chrome: Settings → Passwords). The `autocomplete` settings stop it from filling them in and from offering to save new ones.
 
 ## How to run
 
@@ -83,7 +101,7 @@ An appointment goes from `pending` (booked) to `confirmed` (by the doctor) to `c
 npm test
 ```
 
-Runs 42 automated tests ([backend/tests/api.test.js](backend/tests/api.test.js)) with Node's built-in test runner. MongoDB must be running (`npm run db:up`). The tests use a separate database, `agentic_hospital_test`, which is deleted at the end, so your real data is never touched. They cover every endpoint: successful requests, invalid input (400), missing login (401), wrong role or someone else's appointment (403), and conflicts such as a taken slot or email (409).
+Runs 46 automated tests ([backend/tests/api.test.js](backend/tests/api.test.js)) with Node's built-in test runner. MongoDB must be running (`npm run db:up`). The tests use a separate database, `agentic_hospital_test`, which is deleted at the end, so your real data is never touched. They cover every endpoint: successful requests, invalid input (400), missing login (401), wrong role or someone else's appointment (403), and conflicts such as a taken slot or email (409). They also check the security measures: weak passwords, invalid emails, injection attempts and security headers.
 
 ## Project structure
 

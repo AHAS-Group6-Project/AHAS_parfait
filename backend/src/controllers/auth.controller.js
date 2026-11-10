@@ -1,16 +1,18 @@
 import jwt from "jsonwebtoken";
 import { SPECIALTIES } from "../config/constants.js";
+import { isValidEmail, passwordProblem } from "../config/validation.js";
 import User from "../models/User.js";
 
 // Create a token for the user and store it in a cookie.
 // httpOnly means JavaScript in the browser cannot read the cookie (safer).
+// The session lasts 1 day: after that, the user must log in again.
 function sendToken(res, user) {
-  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
   res.cookie("token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production", // on the live site, only send over HTTPS
     sameSite: "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in milliseconds
+    maxAge: 24 * 60 * 60 * 1000, // 1 day in milliseconds
   });
 }
 
@@ -24,11 +26,15 @@ export async function register(req, res) {
   try {
     const { name, email, password, role, specialty } = req.body;
 
-    if (!name || !email || !password) {
+    if (typeof name !== "string" || !name.trim() || !email || !password) {
       return res.status(400).json({ message: "Name, email and password are required" });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Please enter a valid email address" });
+    }
+    const weakPassword = passwordProblem(password);
+    if (weakPassword) {
+      return res.status(400).json({ message: weakPassword });
     }
     // Admins cannot sign up themselves, only patients and doctors.
     if (role !== "patient" && role !== "doctor") {
@@ -64,7 +70,9 @@ export async function login(req, res) {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    // Both must be plain text. An attacker could send an object like { "$ne": "" } instead of an
+    // email, hoping the database reads it as a command ("NoSQL injection"): we refuse it here.
+    if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
       return res.status(400).json({ message: "Email and password are required" });
     }
 

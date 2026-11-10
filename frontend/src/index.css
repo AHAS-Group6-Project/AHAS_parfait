@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AHAS stylesheet
+   CHAS stylesheet
    1. Colors and base      5. Buttons and forms     9. Tables
    2. Logo and icons       6. Auth pages           10. Booking chatbot
    3. Landing page         7. Dashboard layout     11. Small helpers
@@ -1666,6 +1666,33 @@ tr:last-child td {
   gap: 12px;
   text-align: center;
   padding: 24px;
+}
+
+/* "Under development" notice (booking chatbot turned off) */
+.coming-soon {
+  max-width: 620px;
+  margin: 24px auto;
+  padding: 48px 32px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.coming-soon h3 {
+  font-size: 22px;
+}
+
+.coming-soon p {
+  max-width: 480px;
+}
+
+.coming-soon .coming-soon-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  margin: 0;
 }
 
 .loading {

@@ -85,20 +85,27 @@ export default function Users() {
       {success && <div className="alert alert-success">{success}</div>}
 
       {showForm && (
-        <form className="card" onSubmit={handleCreate}>
+        <form className="card" onSubmit={handleCreate} autoComplete="off">
           <div className="card-header">
             <h3>New user</h3>
           </div>
           <div className="form-grid">
             <div className="field">
               <label htmlFor="new-name">Full name</label>
-              <input id="new-name" value={form.name} onChange={(e) => updateForm("name", e.target.value)} required />
+              <input
+                id="new-name"
+                autoComplete="off"
+                value={form.name}
+                onChange={(e) => updateForm("name", e.target.value)}
+                required
+              />
             </div>
             <div className="field">
               <label htmlFor="new-email">Email</label>
               <input
                 id="new-email"
                 type="email"
+                autoComplete="off"
                 value={form.email}
                 onChange={(e) => updateForm("email", e.target.value)}
                 required
@@ -109,7 +116,10 @@ export default function Users() {
               <input
                 id="new-password"
                 type="password"
-                minLength={6}
+                autoComplete="new-password"
+                minLength={8}
+                pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}"
+                title="At least 8 characters, with at least one letter and one number"
                 value={form.password}
                 onChange={(e) => updateForm("password", e.target.value)}
                 required

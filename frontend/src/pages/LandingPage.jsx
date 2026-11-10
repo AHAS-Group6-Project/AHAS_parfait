@@ -10,7 +10,7 @@ import { useAuth } from "../context/AuthContext";
 const DEMO_CHAT = [
   {
     from: "bot",
-    text: "Hello, I am the AHAS booking chatbot. Describe your symptoms or the reason for your visit, and I will find the right specialist for you.",
+    text: "Hello, I am the CHAS booking chatbot. Describe your symptoms or the reason for your visit, and I will find the right specialist for you.",
   },
   {
     from: "user",
@@ -156,7 +156,7 @@ export default function LandingPage() {
             <span className="eyebrow">Chatbot hospital appointment system</span>
             <h1>Book your hospital appointment in one conversation.</h1>
             <p className="hero-text">
-              Chat with the AHAS booking chatbot: describe your symptoms, get matched with the right specialist, and
+              Chat with the CHAS booking chatbot: describe your symptoms, get matched with the right specialist, and
               book a free time slot in under a minute.
             </p>
             <div className="hero-actions">
@@ -214,7 +214,7 @@ export default function LandingPage() {
           <div className="section-title section-title-center">
             <span className="eyebrow">The chatbot in action</span>
             <h2>From symptoms to a booked appointment, in one chat</h2>
-            <p>Here is how a patient books a visit with the AHAS chatbot.</p>
+            <p>Here is how a patient books a visit with the CHAS chatbot.</p>
           </div>
 
           <div className="demo-chat">
@@ -224,7 +224,7 @@ export default function LandingPage() {
                   <Icon name="chat" />
                 </span>
                 <div>
-                  <div className="person-name">AHAS Chatbot</div>
+                  <div className="person-name">CHAS Chatbot</div>
                   <div className="person-sub">Hospital appointment booking</div>
                 </div>
               </div>
@@ -392,7 +392,7 @@ export default function LandingPage() {
           <div className="footer-top">
             <div>
               <Logo />
-              <p style={{ maxWidth: 380 }}>Agentic Hospital Appointment System. A chatbot that books hospital appointments for patients, with dashboards for doctors and hospital staff.</p>
+              <p style={{ maxWidth: 380 }}>Chatbot Hospital Appointment System. Book hospital appointments by chatting with our chatbot, with dashboards for doctors and hospital staff.</p>
             </div>
             <div className="footer-links">
               <a href="#features">Features</a>
@@ -402,7 +402,7 @@ export default function LandingPage() {
             </div>
           </div>
           <div className="footer-bottom">
-            <span>&copy; {new Date().getFullYear()} Agentic Hospital Appointment System</span>
+            <span>&copy; {new Date().getFullYear()} Chatbot Hospital Appointment System</span>
             <span>The chatbot gives orientation only, not a diagnosis. In an emergency, call your local emergency number.</span>
           </div>
         </div>

@@ -8,7 +8,7 @@ export default function AuthLayout({ children }) {
       <div className="auth-form-side">
         <Logo />
         <div className="auth-form-wrap">{children}</div>
-        <p className="muted small">&copy; {new Date().getFullYear()} Agentic Hospital Appointment System</p>
+        <p className="muted small">&copy; {new Date().getFullYear()} Chatbot Hospital Appointment System</p>
       </div>
 
       <aside className="auth-side">

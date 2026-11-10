@@ -2,17 +2,53 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { apiRequest } from "../../api";
 import Icon from "../../components/Icon";
+import { CHATBOT_ENABLED } from "../../config";
 import { useAuth } from "../../context/AuthContext";
 import { formatDate, today } from "../../utils";
 
+// The "Book with chatbot" page. While the chatbot is under development (see config.js),
+// it shows a notice instead of the chat.
+export default function BookAppointment() {
+  return CHATBOT_ENABLED ? <ChatbotBooking /> : <ChatbotUnderDevelopment />;
+}
+
+// Shown while the chatbot is turned off.
+function ChatbotUnderDevelopment() {
+  return (
+    <>
+      <div className="page-header">
+        <div>
+          <h2>Book with the chatbot</h2>
+          <p>Book hospital appointments by chatting with the CHAS chatbot.</p>
+        </div>
+      </div>
+
+      <div className="card coming-soon">
+        <span className="feature-icon coming-soon-icon">
+          <Icon name="chat" size={24} />
+        </span>
+        <span className="badge badge-soon">Under development</span>
+        <h3>The CHAS chatbot is coming soon</h3>
+        <p className="muted">
+          We are still building the booking chatbot. Once it is ready, you will be able to describe your symptoms, get
+          matched with the right specialist and book a time slot, all in one conversation.
+        </p>
+        <Link to="/dashboard/doctors" className="btn btn-outline">
+          Browse our doctors in the meantime
+        </Link>
+      </div>
+    </>
+  );
+}
+
 // The booking chatbot: a guided chat that goes through these steps:
 // "symptoms" -> "doctor" -> "date" -> "time" -> "confirm" -> "done"
-export default function BookAppointment() {
+function ChatbotBooking() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams(); // ?doctor=<id> when coming from "Find a doctor"
 
   const firstName = user.name.split(" ")[0];
-  const welcome = `Hello ${firstName}. I am the AHAS booking chatbot.\nDescribe your symptoms or the reason for your visit, and I will suggest the right specialist.`;
+  const welcome = `Hello ${firstName}. I am the CHAS booking chatbot.\nDescribe your symptoms or the reason for your visit, and I will suggest the right specialist.`;
 
   const [messages, setMessages] = useState([{ from: "bot", text: welcome }]);
   const [step, setStep] = useState("symptoms");
@@ -201,7 +237,7 @@ export default function BookAppointment() {
                 <Icon name="chat" />
               </span>
               <div>
-                <div className="person-name">AHAS Chatbot</div>
+                <div className="person-name">CHAS Chatbot</div>
                 <div className="person-sub">Guides you step by step</div>
               </div>
             </div>

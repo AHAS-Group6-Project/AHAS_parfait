@@ -6,6 +6,7 @@ import mongoose from "mongoose";
 
 process.env.MONGO_URI = process.env.TEST_MONGO_URI || "mongodb://127.0.0.1:27017/agentic_hospital_test";
 process.env.JWT_SECRET = process.env.JWT_SECRET || "test-secret";
+process.env.NODE_ENV = "test"; // turns off the login attempt limiter (the tests log in many times)
 
 const { default: app } = await import("../src/app.js");
 const { connectDB } = await import("../src/config/db.js");
@@ -65,7 +66,7 @@ describe("GET /api/health", () => {
 describe("POST /api/auth/register", () => {
   test("creates an account, logs in, and never returns the password", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "New Patient", email: "New@Test.com", password: "secret1", role: "patient" },
+      body: { name: "New Patient", email: "New@Test.com", password: "secret12", role: "patient" },
     });
     assert.equal(res.status, 201);
     assert.equal(res.data.user.email, "new@test.com"); // saved in lowercase
@@ -75,7 +76,7 @@ describe("POST /api/auth/register", () => {
 
   test("stores the password as a bcrypt hash", async () => {
     const user = await User.findOne({ email: "new@test.com" });
-    assert.notEqual(user.password, "secret1");
+    assert.notEqual(user.password, "secret12");
     assert.match(user.password, /^\$2[aby]\$10\$/);
   });
 
@@ -84,23 +85,37 @@ describe("POST /api/auth/register", () => {
     assert.equal(res.status, 400);
   });
 
-  test("rejects a password shorter than 6 characters (400)", async () => {
+  test("rejects a password shorter than 8 characters (400)", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "A", email: "a@test.com", password: "123", role: "patient" },
+      body: { name: "A", email: "a@test.com", password: "abc1234", role: "patient" },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("rejects a password without a number (400)", async () => {
+    const res = await call("POST", "/api/auth/register", {
+      body: { name: "A", email: "a@test.com", password: "onlyletters", role: "patient" },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("rejects an invalid email (400)", async () => {
+    const res = await call("POST", "/api/auth/register", {
+      body: { name: "A", email: "not-an-email", password: "secret12", role: "patient" },
     });
     assert.equal(res.status, 400);
   });
 
   test("refuses to register an admin (400)", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "Hacker", email: "hacker@test.com", password: "secret1", role: "admin" },
+      body: { name: "Hacker", email: "hacker@test.com", password: "secret12", role: "admin" },
     });
     assert.equal(res.status, 400);
   });
 
   test("refuses an email that is already registered (409)", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "Copy", email: "patient@test.com", password: "secret1", role: "patient" },
+      body: { name: "Copy", email: "patient@test.com", password: "secret12", role: "patient" },
     });
     assert.equal(res.status, 409);
   });
@@ -127,6 +142,17 @@ describe("POST /api/auth/login", () => {
     const res = await call("POST", "/api/auth/login", { body: { email: "nobody@test.com", password: "wrong" } });
     assert.equal(res.status, 401);
     assert.equal(res.data.message, "Invalid email or password");
+  });
+
+  test("refuses a database command instead of an email (NoSQL injection, 400)", async () => {
+    const res = await call("POST", "/api/auth/login", { body: { email: { $ne: "" }, password: { $ne: "" } } });
+    assert.equal(res.status, 400);
+  });
+
+  test("sends security headers and forbids caching", async () => {
+    const res = await fetch(baseUrl + "/api/health");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("cache-control"), "no-store");
   });
 });
 
@@ -220,14 +246,14 @@ describe("GET /api/specialties", () => {
 describe("Registering a doctor", () => {
   test("requires a specialty (400)", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "Dr. No Specialty", email: "nospec@test.com", password: "secret1", role: "doctor" },
+      body: { name: "Dr. No Specialty", email: "nospec@test.com", password: "secret12", role: "doctor" },
     });
     assert.equal(res.status, 400);
   });
 
   test("saves the specialty", async () => {
     const res = await call("POST", "/api/auth/register", {
-      body: { name: "Dr. Heart", email: "heart@test.com", password: "secret1", role: "doctor", specialty: "Cardiology" },
+      body: { name: "Dr. Heart", email: "heart@test.com", password: "secret12", role: "doctor", specialty: "Cardiology" },
     });
     assert.equal(res.status, 201);
     assert.equal(res.data.user.specialty, "Cardiology");
@@ -303,7 +329,7 @@ describe("Appointments", () => {
 
   test("the same time can't be booked twice (409)", async () => {
     const res = await call("POST", "/api/appointments", {
-      cookie: await loginAs("new@test.com", "secret1"),
+      cookie: await loginAs("new@test.com", "secret12"),
       body: { doctorId, date, time: "10:00", reason: "Another visit" },
     });
     assert.equal(res.status, 409);
@@ -328,7 +354,7 @@ describe("Appointments", () => {
   test("each role sees the right appointments", async () => {
     const asPatient = await call("GET", "/api/appointments", { cookie: await loginAs("patient@test.com") });
     const asDoctor = await call("GET", "/api/appointments", { cookie: await loginAs("doctor@test.com") });
-    const asOther = await call("GET", "/api/appointments", { cookie: await loginAs("new@test.com", "secret1") });
+    const asOther = await call("GET", "/api/appointments", { cookie: await loginAs("new@test.com", "secret12") });
     const asAdmin = await call("GET", "/api/appointments", { cookie: await loginAs("admin@test.com") });
     assert.equal(asPatient.data.appointments.length, 1);
     assert.equal(asDoctor.data.appointments.length, 1);
@@ -346,7 +372,7 @@ describe("Appointments", () => {
 
   test("another doctor can't touch it (403)", async () => {
     const res = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
-      cookie: await loginAs("heart@test.com", "secret1"),
+      cookie: await loginAs("heart@test.com", "secret12"),
       body: { status: "confirmed" },
     });
     assert.equal(res.status, 403);
@@ -397,7 +423,7 @@ describe("User management (admin)", () => {
   test("a patient can't create users (403)", async () => {
     const res = await call("POST", "/api/users", {
       cookie: await loginAs("patient@test.com"),
-      body: { name: "X", email: "x@test.com", password: "secret1", role: "admin" },
+      body: { name: "X", email: "x@test.com", password: "secret12", role: "admin" },
     });
     assert.equal(res.status, 403);
   });
@@ -405,7 +431,7 @@ describe("User management (admin)", () => {
   test("an admin creates a doctor", async () => {
     const res = await call("POST", "/api/users", {
       cookie: await loginAs("admin@test.com"),
-      body: { name: "Dr. Skin", email: "skin@test.com", password: "secret1", role: "doctor", specialty: "Dermatology" },
+      body: { name: "Dr. Skin", email: "skin@test.com", password: "secret12", role: "doctor", specialty: "Dermatology" },
     });
     assert.equal(res.status, 201);
     assert.equal(res.data.user.specialty, "Dermatology");

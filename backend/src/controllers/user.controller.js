@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { SPECIALTIES } from "../config/constants.js";
+import { isValidEmail, passwordProblem } from "../config/validation.js";
 import Appointment from "../models/Appointment.js";
 import User from "../models/User.js";
 
@@ -41,11 +42,15 @@ export async function createUser(req, res) {
   try {
     const { name, email, password, role, specialty } = req.body;
 
-    if (!name || !email || !password || !role) {
+    if (typeof name !== "string" || !name.trim() || !email || !password || !role) {
       return res.status(400).json({ message: "Name, email, password and role are required" });
     }
-    if (password.length < 6) {
-      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    if (!isValidEmail(email)) {
+      return res.status(400).json({ message: "Please enter a valid email address" });
+    }
+    const weakPassword = passwordProblem(password);
+    if (weakPassword) {
+      return res.status(400).json({ message: weakPassword });
     }
     if (!["patient", "doctor", "admin"].includes(role)) {
       return res.status(400).json({ message: "Invalid role" });

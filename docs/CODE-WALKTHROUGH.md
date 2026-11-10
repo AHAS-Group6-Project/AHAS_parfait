@@ -21,6 +21,7 @@ This document explains **every file, every library and every important line** of
 - [Part 9. Glossary](#part-9-glossary)
 - [Part 10. Test yourself](#part-10-test-yourself)
 - [Part 11. The full system: appointments, assistant, dashboards](#part-11-the-full-system-appointments-assistant-dashboards)
+- [Part 12. Security, and the chatbot switch](#part-12-security-and-the-chatbot-switch)
 
 ---
 
@@ -1340,7 +1341,7 @@ async function handleSubmit(event) {
 
 ```jsx
 <form className="card" onSubmit={handleSubmit}>
-  <p className="app-name">AHAS</p>
+  <p className="app-name">CHAS</p>
   <h1>Log in</h1>
   <p className="subtitle">Welcome back! Please enter your details.</p>
 
@@ -1970,3 +1971,78 @@ Still plain CSS, now organized in 11 numbered sections. New ideas used:
 
 7. **How does the booking chat know which buttons to show?**
    From the `step` state (`symptoms`, `doctor`, `date`, `time`, `confirm`, `done`).
+
+---
+
+# Part 12. Security, and the chatbot switch
+
+## 12.1 The chatbot is turned off in the dashboard (for now)
+
+The chatbot is still under development, so it's switched off in the patient dashboard with one setting:
+
+```js
+// frontend/src/config.js
+export const CHATBOT_ENABLED = false;
+```
+
+`BookAppointment.jsx` now starts with:
+
+```jsx
+export default function BookAppointment() {
+  return CHATBOT_ENABLED ? <ChatbotBooking /> : <ChatbotUnderDevelopment />;
+}
+```
+
+- `ChatbotUnderDevelopment` is the "The CHAS chatbot is coming soon" card.
+- `ChatbotBooking` is the full chat from Part 11, unchanged. Setting the switch to `true` brings it back.
+- The doctor directory reads the same switch: when it's off, the "Book appointment" button becomes a disabled "Online booking coming soon" button.
+- The backend endpoints (`/api/assistant/triage`, `/api/appointments`) still exist and are still tested, so the feature is ready when the switch is turned on.
+
+Why a wrapper component instead of `if (!CHATBOT_ENABLED) return ...` inside the chat? React's **rules of hooks**: hooks (`useState`, `useEffect`...) must always run in the same order, so a component can't return early *before* its hooks. Choosing between two separate components avoids that.
+
+## 12.2 Why were my credentials already in the login form?
+
+The app never stores your email or password in the browser. The only things stored are the bcrypt hash (in the database) and the login token (in an httpOnly cookie, unreadable by JavaScript). What filled the form was the **browser's password manager** (Edge or Chrome "Save password?").
+
+The fix uses the HTML **`autocomplete` attribute**, which tells the browser what it may fill in:
+
+```jsx
+<form onSubmit={handleSubmit} autoComplete="off">
+  <input id="email" type="email" autoComplete="off" ... />
+  <input id="password" type="password" autoComplete="new-password" ... />
+```
+
+- `autoComplete="off"` (written `autocomplete` in plain HTML): "don't fill in or remember this field".
+- On password fields, many browsers ignore `"off"` for login forms, so we use `"new-password"`: the browser then treats the field as a new password being created and doesn't fill in a saved one.
+- After a failed login or registration, `setPassword("")` empties the password field.
+- After logging out, the Login page starts with empty state (`useState("")`), so nothing from the previous user remains.
+
+If the browser had already saved the password before this change, remove it in the browser's settings (Settings → Passwords).
+
+## 12.3 Server-side protections added
+
+| File | What it does |
+|---|---|
+| `config/validation.js` | `isValidEmail()` and `passwordProblem()`: email format, and passwords of at least 8 characters with a letter and a number. Used by register and by the admin's "add user" |
+| `middleware/rateLimit.js` | `authLimiter` (package `express-rate-limit`): at most 10 login or register attempts per 15 minutes per address, then answers **429 Too Many Requests**. Stops password guessing |
+| `app.js` | `helmet()` adds security headers to every answer; `express.json({ limit: "10kb" })` refuses huge bodies; `Cache-Control: no-store` on `/api` stops browsers and proxies from keeping copies of personal data; `trust proxy` lets the limiter see the real visitor address behind Vercel |
+| `auth.controller.js` | Login refuses anything that isn't plain text (a **NoSQL injection** sends `{ "$ne": "" }` instead of an email, hoping the database reads it as "any email"); the session now lasts **1 day** instead of 7 |
+| `vercel.json` | The same security headers for the website, plus a **Content Security Policy**: scripts only from our own site, fonts only from Google Fonts, the site can't be shown inside another site's frame |
+
+### The security headers, one by one
+
+| Header | Meaning |
+|---|---|
+| `Content-Security-Policy` | Lists where scripts, styles, fonts and images may come from. A script injected from elsewhere won't run |
+| `Strict-Transport-Security` | "Always use HTTPS for this site" |
+| `X-Content-Type-Options: nosniff` | The browser must trust the declared file type (can't treat a text file as a script) |
+| `X-Frame-Options` | The site can't be embedded in another site's frame (prevents "clickjacking") |
+| `Referrer-Policy` | Doesn't leak full page addresses to other sites |
+| `Permissions-Policy` | The site never asks for the camera, microphone or location |
+
+### Test yourself
+
+1. **Where did the pre-filled credentials come from, and what technology prevents it?** The browser's password manager. The HTML `autocomplete` attribute (`"off"` and `"new-password"`).
+2. **What happens at the 11th wrong login in 15 minutes?** `express-rate-limit` answers 429 "Too many attempts".
+3. **What is NoSQL injection and how is it blocked?** Sending a database operator (like `{ "$ne": "" }`) instead of a value. The login controller only accepts strings.
+4. **How do you turn the chatbot back on?** Set `CHATBOT_ENABLED = true` in `frontend/src/config.js`.

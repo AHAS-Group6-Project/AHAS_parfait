@@ -128,7 +128,9 @@ export default function PatientOverview() {
                 <Icon name="chat" />
               </span>
               <div>
-                <div className="person-name">Chat with the chatbot</div>
+                <div className="person-name">
+                  Chat with the chatbot <span className="badge badge-soon">Coming soon</span>
+                </div>
                 <div className="person-sub">Describe your symptoms and book</div>
               </div>
             </Link>

@@ -37,13 +37,15 @@ export default function RegisterPage() {
       navigate("/dashboard");
     } catch (err) {
       setError(err.message);
+      setPassword(""); // don't leave the password in the form
       setLoading(false);
     }
   }
 
   return (
     <AuthLayout>
-      <form className="auth-form" onSubmit={handleSubmit}>
+      {/* autoComplete="off": ask the browser not to fill in or remember these fields */}
+      <form className="auth-form" onSubmit={handleSubmit} autoComplete="off">
         <h1>Create your account</h1>
         <p className="lead">Book and manage hospital appointments online.</p>
 
@@ -71,6 +73,7 @@ export default function RegisterPage() {
           <input
             id="name"
             placeholder={role === "doctor" ? "Dr. Jane Doe" : "Jane Doe"}
+            autoComplete="off"
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
@@ -98,6 +101,7 @@ export default function RegisterPage() {
             id="email"
             type="email"
             placeholder="you@example.com"
+            autoComplete="off"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -110,12 +114,16 @@ export default function RegisterPage() {
             id="password"
             type="password"
             placeholder="Create a password"
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            minLength={6}
+            minLength={8}
+            // At least one letter and one number (the server checks the same rule)
+            pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}"
+            title="At least 8 characters, with at least one letter and one number"
             required
           />
-          <span className="hint">At least 6 characters.</span>
+          <span className="hint">At least 8 characters, with letters and numbers.</span>
         </div>
 
         <button type="submit" className="btn btn-lg btn-block" disabled={loading}>
