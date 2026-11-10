@@ -1,0 +1,8 @@
+# Files Vercel must not upload (secrets, downloaded packages, documents)
+node_modules
+backend/.env
+.env
+docs
+frontend/dist
+*.log
+.env.local

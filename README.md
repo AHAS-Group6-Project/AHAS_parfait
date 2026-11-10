@@ -121,12 +121,19 @@ The doctor photo on the landing page ([frontend/src/assets/hero-doctor.jpg](fron
 
 ## Deploying
 
+**Live site:** https://chas-phi.vercel.app (health check: https://chas-phi.vercel.app/api/health)
+
 Everything runs as one Vercel project: the React app is served as a static site and the Express backend runs as a serverless function (`api/index.js`). The database is MongoDB Atlas, because Vercel does not host databases.
 
 1. Create a free cluster on [MongoDB Atlas](https://www.mongodb.com/atlas). Add a database user, allow network access from `0.0.0.0/0`, and copy the connection string (add the database name, e.g. `.../agentic_hospital?...`).
 2. Run `vercel login`, then `vercel` in the project folder (or import the GitHub repository on vercel.com). `vercel.json` already contains the build settings.
 3. In Vercel → Project → Settings → Environment Variables, add `MONGO_URI` (the Atlas string) and `JWT_SECRET` (a long random string). Redeploy with `vercel --prod`.
 4. To create the demo data in Atlas, run once on your computer: `MONGO_URI="<atlas string>" npm --prefix backend run seed`.
+
+Notes:
+- `"regions": ["cpt1"]` in `vercel.json` runs the backend in Cape Town, next to the Atlas cluster (AWS `af-south-1`). Keeping the backend close to the database makes every request faster. If the database moves, change this region too.
+- `.vercelignore` keeps local secrets (`backend/.env`, `.env.local`), `node_modules` and the docs from being uploaded to Vercel.
+- `MONGO_URI` and `JWT_SECRET` are stored only in Vercel's project settings, never in the code.
 
 ## Documentation
 
