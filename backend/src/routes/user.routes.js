@@ -1,10 +1,12 @@
 import { Router } from "express";
-import { listDoctors, listUsers } from "../controllers/user.controller.js";
+import { createUser, deleteUser, listDoctors, listUsers } from "../controllers/user.controller.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 
 const router = Router();
 
 router.get("/", requireAuth, requireRole("admin"), listUsers); // only admins
+router.post("/", requireAuth, requireRole("admin"), createUser); // only admins
+router.delete("/:id", requireAuth, requireRole("admin"), deleteUser); // only admins
 router.get("/doctors", requireAuth, listDoctors); // any logged-in user
 
 export default router;

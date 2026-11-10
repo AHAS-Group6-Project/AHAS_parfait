@@ -1,6 +1,9 @@
 import cookieParser from "cookie-parser";
 import express from "express";
 import { connectDB } from "./config/db.js";
+import { listSpecialties } from "./controllers/user.controller.js";
+import appointmentRoutes from "./routes/appointment.routes.js";
+import assistantRoutes from "./routes/assistant.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import userRoutes from "./routes/user.routes.js";
 
@@ -32,5 +35,8 @@ app.use(async (req, res, next) => {
 // All auth routes start with /api/auth (e.g. /api/auth/login).
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/appointments", appointmentRoutes);
+app.use("/api/assistant", assistantRoutes);
+app.get("/api/specialties", listSpecialties);
 
 export default app;

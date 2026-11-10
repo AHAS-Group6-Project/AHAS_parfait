@@ -1,11 +1,15 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Route, Routes } from "react-router-dom";
+import DashboardLayout from "./components/DashboardLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { AuthProvider } from "./context/AuthContext";
-import AdminDashboard from "./pages/AdminDashboard";
-import DashboardPage from "./pages/DashboardPage";
-import DoctorDashboard from "./pages/DoctorDashboard";
+import Appointments from "./pages/dashboard/Appointments";
+import BookAppointment from "./pages/dashboard/BookAppointment";
+import Doctors from "./pages/dashboard/Doctors";
+import Overview from "./pages/dashboard/Overview";
+import Users from "./pages/dashboard/Users";
+import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
-import PatientDashboard from "./pages/PatientDashboard";
+import NotFoundPage from "./pages/NotFoundPage";
 import RegisterPage from "./pages/RegisterPage";
 
 // Which page to show for each URL.
@@ -14,47 +18,50 @@ export default function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
+          {/* Public pages */}
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
 
-          {/* After login everyone goes to /dashboard, which redirects to their own dashboard. */}
+          {/* Everything under /dashboard needs a login and shares the sidebar layout.
+              The nested routes appear inside the layout's <Outlet />. */}
           <Route
             path="/dashboard"
             element={
               <ProtectedRoute>
-                <DashboardPage />
+                <DashboardLayout />
               </ProtectedRoute>
             }
-          />
+          >
+            <Route index element={<Overview />} />
+            <Route path="appointments" element={<Appointments />} />
+            <Route
+              path="book"
+              element={
+                <ProtectedRoute roles={["patient"]}>
+                  <BookAppointment />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="doctors"
+              element={
+                <ProtectedRoute roles={["patient", "admin"]}>
+                  <Doctors />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="users"
+              element={
+                <ProtectedRoute roles={["admin"]}>
+                  <Users />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
 
-          {/* One dashboard per role. The role prop blocks everyone else. */}
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute role="admin">
-                <AdminDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/doctor"
-            element={
-              <ProtectedRoute role="doctor">
-                <DoctorDashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/patient"
-            element={
-              <ProtectedRoute role="patient">
-                <PatientDashboard />
-              </ProtectedRoute>
-            }
-          />
-
-          {/* Any other URL goes to the dashboard (which sends guests to login). */}
-          <Route path="*" element={<Navigate to="/dashboard" />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

@@ -2,6 +2,8 @@
 
 This document explains **every file, every library and every important line** of the project, from installing it to how a click in the browser reaches the database and comes back.
 
+> **Version note.** Parts 1 to 10 explain the core of the system (tools, libraries, authentication, middleware, routes, React basics). They were written before appointments, the booking assistant and the new dashboards were added; where they mention the old pages (`/patient`, `/doctor`, `/admin`, `Navbar.jsx`, `DashboardPage.jsx`), those were replaced. **[Part 11](#part-11-the-full-system-appointments-assistant-dashboards)** explains everything that was added.
+
 **How to study it:** read the parts in order. Part 1 gives you the vocabulary, Part 2 the tools, Part 3 the libraries. Parts 4 to 6 go through the code file by file (open each file next to this document). Part 7 follows real requests through all the files at once. Part 10 has questions to test yourself.
 
 ---
@@ -18,6 +20,7 @@ This document explains **every file, every library and every important line** of
 - [Part 8. Ports and addresses](#part-8-ports-and-addresses)
 - [Part 9. Glossary](#part-9-glossary)
 - [Part 10. Test yourself](#part-10-test-yourself)
+- [Part 11. The full system: appointments, assistant, dashboards](#part-11-the-full-system-appointments-assistant-dashboards)
 
 ---
 
@@ -1636,3 +1639,330 @@ Try to answer before reading the answer.
 
 20. **What happens to a request for `/api/users` when the user is a patient, step by step?**
     `app.js` middleware → `/api/users` router → `requireAuth` (finds the patient) → `requireRole("admin")` → "patient" not allowed → `403 { message: "You are not allowed to do this" }`.
+
+---
+
+# Part 11. The full system: appointments, assistant, dashboards
+
+This part covers everything added on top of the authentication core. The same patterns apply: **models** describe data, **controllers** do the work, **routes** connect URLs to controllers and choose the guards (`requireAuth`, `requireRole`).
+
+## 11.1 New backend files
+
+```
+backend/src/
+├── config/constants.js              SPECIALTIES, TIME_SLOTS, STATUSES
+├── models/Appointment.js            the Appointment model
+├── services/assistant.js            suggestSpecialty(): the assistant's logic
+├── controllers/appointment.controller.js   list, slots, book, change status
+├── controllers/assistant.controller.js     triage
+├── routes/appointment.routes.js     /api/appointments/...
+└── routes/assistant.routes.js       /api/assistant/...
+```
+
+### `config/constants.js`: values shared by several files
+
+```js
+export const SPECIALTIES = ["General Medicine", "Cardiology", ...];
+
+export const TIME_SLOTS = [];
+for (let hour = 9; hour < 17; hour++) {
+  const h = String(hour).padStart(2, "0");
+  TIME_SLOTS.push(`${h}:00`, `${h}:30`);
+}
+
+export const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
+```
+
+- Written once, imported by the models, the controllers and the tests, so a specialty or time can never be spelled differently in two places.
+- The loop builds `["09:00", "09:30", ..., "16:30"]`. `padStart(2, "0")` turns `9` into `"09"`.
+
+### `models/User.js`: one new field
+
+```js
+specialty: { type: String, enum: SPECIALTIES }, // only for doctors
+```
+
+`enum` refuses anything not in the list. Patients and admins simply don't have this field. `trim: true` was also added to `name` and `email` (removes spaces typed by mistake at the start or end).
+
+### `models/Appointment.js`
+
+```js
+patient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+doctor:  { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+date:    { type: String, required: true },                  // "YYYY-MM-DD"
+time:    { type: String, required: true, enum: TIME_SLOTS }, // "HH:MM"
+reason:  { type: String, required: true, trim: true, maxlength: 500 },
+status:  { type: String, enum: STATUSES, default: "pending" },
+notes:   { type: String, trim: true, default: "" },          // written by the doctor
+```
+
+- `patient` and `doctor` store the **id** of a user, not a copy of the user. `ref: "User"` tells Mongoose which model the id belongs to, so `.populate("doctor", "name email specialty")` can replace the id with those fields of the real user when reading. This is how MongoDB documents are **linked** (like a foreign key in SQL).
+- The date is stored as text `"2026-11-12"`: this format sorts correctly as text, and comparing `date < today()` works with simple string comparison.
+
+### `services/assistant.js`: the booking assistant's brain
+
+```js
+const KEYWORDS = {
+  Cardiology: ["chest", "heart", "palpitation", ...],
+  Dermatology: ["skin", "rash", "acne", ...],
+  ...
+};
+const URGENT_WORDS = ["severe chest pain", "difficulty breathing", "unconscious", ...];
+
+export function suggestSpecialty(text) {
+  const message = text.toLowerCase();
+  let bestSpecialty = "General Medicine";
+  let bestScore = 0;
+  for (const [specialty, words] of Object.entries(KEYWORDS)) {
+    const score = words.filter((word) => message.includes(word)).length;
+    if (score > bestScore) { bestSpecialty = specialty; bestScore = score; }
+  }
+  const urgent = URGENT_WORDS.some((word) => message.includes(word));
+  ...
+  return { specialty: bestSpecialty, urgent, reply };
+}
+```
+
+- **Rule-based**: for each specialty, count how many of its keywords appear in the patient's text. The specialty with the highest score wins. No match → General Medicine (the right first step).
+- `Object.entries(obj)` gives `[key, value]` pairs to loop over. `.filter(...).length` counts matches. `.some(...)` is `true` if at least one urgent word appears.
+- It's in a **service** (not a controller) because it's pure logic with no request or database: easy to test, and easy to **replace with an AI model later** without touching the rest of the app.
+- It only gives **orientation**, never a diagnosis; the interface says so and tells the patient to call emergency services when `urgent` is true.
+
+### `controllers/assistant.controller.js`: `triage`
+
+1. Refuse an empty message (400).
+2. `suggestSpecialty(message)`.
+3. Find the doctors of that specialty. If there are none yet, return every doctor so the patient can still book.
+4. Answer `{ specialty, urgent, reply, doctors }`.
+
+`{ ...result, doctors }` copies the fields of `result` and adds `doctors` (spread syntax).
+
+### `controllers/appointment.controller.js`
+
+**`listAppointments`**: one endpoint, three behaviors:
+
+```js
+const filter = {};
+if (req.user.role === "patient") filter.patient = req.user._id;
+if (req.user.role === "doctor") filter.doctor = req.user._id;
+// admin: empty filter = everything
+const appointments = await withPeople(Appointment.find(filter)).sort({ date: 1, time: 1 });
+```
+
+The filter is built from **who is asking** (`req.user`, set by `requireAuth`), never from what the browser sends, so nobody can ask for someone else's appointments. `withPeople()` adds the two `.populate()` calls.
+
+**`getSlots`** (`GET /api/appointments/slots?doctor=...&date=...`):
+
+```js
+const booked = await Appointment.find({ doctor, date, status: { $in: ACTIVE } });
+const takenTimes = booked.map((a) => a.time);
+const slots = TIME_SLOTS.map((time) => ({ time, available: !takenTimes.includes(time) }));
+```
+
+- `req.query` holds the values after `?` in the URL.
+- `{ $in: ACTIVE }` is a MongoDB operator: "status is one of `pending`, `confirmed`". Cancelled or completed appointments don't block a slot.
+- Every time of the day is returned, marked available or not, so the interface can grey out taken ones.
+
+**`createAppointment`** (patients only; the route uses `requireRole("patient")`), checks in order:
+
+| Check | Answer if it fails |
+|---|---|
+| All four fields present | 400 |
+| Date format valid and not in the past (`date < today()`) | 400 |
+| Time is one of `TIME_SLOTS` | 400 |
+| `doctorId` is a valid id (`mongoose.isValidObjectId`) | 400 |
+| The doctor exists and really is a doctor | 404 |
+| The doctor isn't already booked at that time | 409 |
+| The patient doesn't already have an appointment at that time | 409 |
+
+Then `Appointment.create(...)`, reload it with `withPeople`, answer **201**.
+
+**`updateStatus`** (`PATCH /api/appointments/:id/status`): the rules of who may do what:
+
+```js
+const ALLOWED = {
+  patient: ["cancelled"],
+  doctor: ["confirmed", "completed", "cancelled"],
+  admin: ["cancelled"],
+};
+```
+
+1. `req.params.id` is the `:id` part of the URL.
+2. Patients and doctors may only touch **their own** appointment (403 otherwise). `appointment.patient.toString()` converts the ObjectId to text to compare with the user's id.
+3. The new status must be in `ALLOWED[role]` (403).
+4. A completed or cancelled appointment is **closed** (400).
+5. Only a confirmed appointment can be completed (400).
+6. A doctor can add `notes`. Then `appointment.save()`.
+
+### `controllers/user.controller.js`: new functions
+
+- **`listSpecialties`**: returns `SPECIALTIES` (used by the register form).
+- **`listDoctors`**: now accepts `?specialty=` to filter.
+- **`createUser`** (admin): same checks as register, but any role is allowed, including admin. This is the safe way to create administrators.
+- **`deleteUser`** (admin): refuses to delete yourself (400), deletes the user (`findByIdAndDelete`), then `Appointment.deleteMany({ $or: [{ patient: id }, { doctor: id }] })`, so no appointment points to a user that no longer exists. `$or` = "matches either condition".
+
+### Routes and `app.js`
+
+```js
+// appointment.routes.js
+router.get("/", requireAuth, listAppointments);
+router.get("/slots", requireAuth, getSlots);
+router.post("/", requireAuth, requireRole("patient"), createAppointment);
+router.patch("/:id/status", requireAuth, updateStatus);
+
+// user.routes.js (new lines)
+router.post("/", requireAuth, requireRole("admin"), createUser);
+router.delete("/:id", requireAuth, requireRole("admin"), deleteUser);
+
+// app.js (new lines)
+app.use("/api/appointments", appointmentRoutes);
+app.use("/api/assistant", assistantRoutes);
+app.get("/api/specialties", listSpecialties);
+```
+
+`router.patch` and `router.delete` handle the HTTP methods PATCH (change part of something) and DELETE (remove it).
+
+### `seed.js`
+
+Creates 1 admin, 6 doctors (one per specialty listed), 2 patients and, only if there are none yet, 5 appointments relative to today (`inDays(1)` = tomorrow, `inDays(-7)` = a week ago, already completed with notes), so every dashboard has realistic content.
+
+### Tests
+
+`tests/api.test.js` now has 42 tests. The new ones cover specialties, doctor registration with a specialty, the assistant (Cardiology for heart symptoms, emergency detection), booking (201), taken slot (409), past date (400), a doctor trying to book (403), each role's view of the list, a patient trying to confirm (403), another doctor (403), confirm → complete with notes, a closed appointment (400), cancelling frees the slot, and admin user management.
+
+## 11.2 New frontend files
+
+```
+frontend/src/
+├── utils.js                         formatDate, today, initials, greeting, isUpcoming
+├── components/
+│   ├── DashboardLayout.jsx          sidebar + top bar + <Outlet />
+│   ├── AuthLayout.jsx               shared layout of login and register
+│   ├── AppointmentActions.jsx       Confirm / Complete / Cancel buttons
+│   ├── Icon.jsx, Logo.jsx, StatusBadge.jsx
+│   └── ProtectedRoute.jsx           now takes a list of roles
+└── pages/
+    ├── LandingPage.jsx, NotFoundPage.jsx
+    └── dashboard/
+        ├── Overview.jsx             picks the overview of the user's role
+        ├── PatientOverview.jsx, DoctorOverview.jsx, AdminOverview.jsx
+        ├── BookAppointment.jsx      the booking assistant chat
+        ├── Appointments.jsx         one page for all roles
+        ├── Doctors.jsx              directory
+        └── Users.jsx                admin user management
+```
+
+### Nested routes and `<Outlet />` (`App.jsx`, `DashboardLayout.jsx`)
+
+```jsx
+<Route path="/dashboard" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
+  <Route index element={<Overview />} />
+  <Route path="appointments" element={<Appointments />} />
+  <Route path="book" element={<ProtectedRoute roles={["patient"]}><BookAppointment /></ProtectedRoute>} />
+  ...
+</Route>
+```
+
+- Routes **inside** another route are **nested**: `/dashboard/appointments` shows `DashboardLayout` **and**, inside it, `Appointments`.
+- `DashboardLayout` contains `<Outlet />`: the spot where the child page appears. The sidebar is therefore written once for every dashboard page.
+- `index` = the page shown at exactly `/dashboard`.
+- `ProtectedRoute roles={["patient"]}`: only patients can open the booking page; others are sent to `/dashboard`.
+
+**The sidebar** (`DashboardLayout.jsx`): a `MENU` object lists the links of each role; `MENU[user.role]` picks the right list. `NavLink` is like `Link` but adds the class `active` to the link of the current page (that's how the current page is highlighted). `useLocation()` gives the current URL, used to find the page title for the top bar.
+
+### `utils.js`
+
+| Function | Example |
+|---|---|
+| `formatDate("2026-11-12")` | `"Thu, 12 Nov 2026"` (uses `toLocaleDateString`) |
+| `today()` | `"2026-11-10"` |
+| `initials("Dr. Amina Okafor")` | `"AO"` (for the round avatars) |
+| `greeting()` | `"Good morning"`, `"Good afternoon"` or `"Good evening"` |
+| `isUpcoming(appointment)` | `true` if pending or confirmed and not in the past |
+
+### Overview pages
+
+All three follow the same pattern: load data once with `useEffect`, keep it in state (`null` while loading), then **compute** the numbers from the list with `.filter(...).length`. Example from `DoctorOverview.jsx`:
+
+```js
+const todays = appointments.filter((a) => a.date === today() && a.status !== "cancelled");
+const requests = appointments.filter((a) => a.status === "pending" && a.date >= today());
+```
+
+`AdminOverview.jsx` loads two things at once with `Promise.all([...])`, which waits until both requests have answered. The status bars are plain `<div>`s whose `width` is the percentage of appointments with that status.
+
+### `AppointmentActions.jsx`: shared buttons
+
+Shows only the buttons the role may use (Confirm for a doctor on a pending appointment, Complete on a confirmed one, Cancel/Decline), asks for confirmation with `window.confirm`, asks the doctor for notes with `window.prompt`, then sends `PATCH /api/appointments/:id/status` and calls `onUpdated(updatedAppointment)` so the page replaces that row:
+
+```js
+setAppointments(appointments.map((a) => (a._id === updated._id ? updated : a)));
+```
+
+(`.map` returns a new list where only the matching appointment is replaced.)
+
+### `BookAppointment.jsx`: the booking assistant chat
+
+The conversation is a **step machine**. The variable `step` says where we are, and the buttons shown under the last message depend on it:
+
+| `step` | What the patient does | What happens |
+|---|---|---|
+| `symptoms` | Types a description and clicks Send | `POST /api/assistant/triage` → bot reply (+ emergency warning if `urgent`) → doctors shown as buttons |
+| `doctor` | Clicks a doctor | Bot asks for a date |
+| `date` | Picks a date | `GET /api/appointments/slots` → free times shown (taken ones greyed out), or "choose another date" |
+| `time` | Clicks a time | Bot shows a summary |
+| `confirm` | Clicks Confirm | `POST /api/appointments` → "Your appointment is booked" |
+| `done` | | Links to "My appointments" or "Book another" |
+
+- `messages` is a list of `{ from: "bot" | "user", text }`, drawn as bubbles with `.map`. `say(...)` adds messages with `setMessages((previous) => [...previous, ...newMessages])` (the function form uses the latest list).
+- `useRef` + `scrollIntoView` scrolls to the newest message.
+- `useSearchParams()` reads `?doctor=<id>` when the patient clicked "Book appointment" on the doctor directory: that doctor is pre-selected and the assistant skips the specialty suggestion.
+- If someone else books the same slot a moment before, the server answers 409; the error is shown and the patient goes back to the date step.
+- The "Your booking" panel on the right simply displays the current state (`reason`, `specialty`, `doctor`, `date`, `time`).
+
+### `Appointments.jsx`, `Doctors.jsx`, `Users.jsx`
+
+- **Appointments:** one page for every role. Tabs filter the list (`upcoming`, `pending`, ...). Columns depend on the role (`showPatient`, `showDoctor`), and `AppointmentActions` gives each row its buttons.
+- **Doctors:** a search box and a specialty `<select>` filter the list in the browser with `.filter`. Patients get a "Book appointment" link to `/dashboard/book?doctor=<id>`.
+- **Users:** tabs and search to filter, a form (shown with `showForm`) to create a user (`POST /api/users`), and Delete buttons (`DELETE /api/users/:id`), hidden on your own row. `updateForm(field, value)` uses `{ ...form, [field]: value }`: copy the form object and change one field (`[field]` uses the variable's value as the property name).
+
+### `LandingPage.jsx`, `AuthLayout.jsx`, `Icon.jsx`
+
+- The landing page's content (features, steps, roles, specialties) is stored in arrays at the top of the file and drawn with `.map`, so changing a text doesn't require touching the layout. Links to sections use normal anchors (`href="#features"` scrolls to `id="features"`).
+- If you're already logged in, the header shows "Open dashboard" instead of Log in / Get started.
+- `Icon.jsx` draws simple line icons with SVG paths (`<Icon name="calendar" />`), so no icon library is needed.
+
+### Styling (`index.css`)
+
+Still plain CSS, now organized in 11 numbered sections. New ideas used:
+
+| Idea | Example |
+|---|---|
+| **CSS variables** | `:root { --primary: #0f766e; }` then `color: var(--primary)`: each color is defined once |
+| **Grid layout** | `display: grid; grid-template-columns: repeat(4, 1fr)`: four equal columns (stat cards, features) |
+| **Sticky** | `position: sticky; top: 0`: the landing page header and the sidebar stay visible when scrolling |
+| **Responsive** | `@media (max-width: 900px)`: the sidebar becomes a bar at the top, grids become one column |
+| **No gradients** | Every background is a single solid color |
+
+## 11.3 Test yourself (full system)
+
+1. **Why is the patient's id taken from `req.user` and not from the request body when booking?**
+   So nobody can book in someone else's name: the id comes from the verified login token.
+
+2. **What prevents two patients from booking the same doctor at the same time?**
+   `createAppointment` looks for an active appointment with the same doctor, date and time and answers 409 if one exists. `getSlots` also marks that time as unavailable.
+
+3. **What does `.populate("doctor", "name email specialty")` do?**
+   Replaces the doctor's id stored in the appointment with those three fields of the real user document.
+
+4. **Why is the assistant in `services/` and not in the controller?**
+   It's pure logic with no request or database. Keeping it separate makes it easy to test and to replace with an AI model later.
+
+5. **Can a doctor confirm another doctor's appointment?**
+   No: `updateStatus` compares `appointment.doctor` with `req.user._id` and answers 403.
+
+6. **What is `<Outlet />`?**
+   The place in `DashboardLayout` where the nested page for the current URL is shown.
+
+7. **How does the booking chat know which buttons to show?**
+   From the `step` state (`symptoms`, `doctor`, `date`, `time`, `confirm`, `done`).

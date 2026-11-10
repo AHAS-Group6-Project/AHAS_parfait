@@ -4,6 +4,8 @@ This guide explains everything in the project, from the browser to the database:
 
 **Current stage:** authentication and role dashboards. A user can register, log in and log out, and each role (patient, doctor, admin) has its own dashboard. Appointments and the chatbot will be built on top of this.
 
+> **Version note.** This guide was written for the authentication stage. The tools, Docker, npm, Vite, security and database sections are still accurate. The system has since gained appointments, a booking assistant, a landing page and new dashboards at `/dashboard/...` (the old `/patient`, `/doctor` and `/admin` pages were replaced). See the [README](../README.md) for the current pages and API, and [Part 11 of the code walkthrough](CODE-WALKTHROUGH.md#part-11-the-full-system-appointments-assistant-dashboards) for the new code.
+
 ---
 
 ## Contents

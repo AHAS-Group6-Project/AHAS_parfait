@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { SPECIALTIES } from "../config/constants.js";
 import User from "../models/User.js";
 
 // Create a token for the user and store it in a cookie.
@@ -15,13 +16,13 @@ function sendToken(res, user) {
 
 // Remove the password before sending a user back to the browser.
 function publicUser(user) {
-  return { id: user._id, name: user.name, email: user.email, role: user.role };
+  return { id: user._id, name: user.name, email: user.email, role: user.role, specialty: user.specialty };
 }
 
 // POST /api/auth/register
 export async function register(req, res) {
   try {
-    const { name, email, password, role } = req.body;
+    const { name, email, password, role, specialty } = req.body;
 
     if (!name || !email || !password) {
       return res.status(400).json({ message: "Name, email and password are required" });
@@ -33,13 +34,23 @@ export async function register(req, res) {
     if (role !== "patient" && role !== "doctor") {
       return res.status(400).json({ message: "Role must be patient or doctor" });
     }
+    // Doctors must choose their specialty, so patients can find them.
+    if (role === "doctor" && !SPECIALTIES.includes(specialty)) {
+      return res.status(400).json({ message: "Please choose your specialty" });
+    }
 
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
       return res.status(409).json({ message: "Email is already registered" });
     }
 
-    const user = await User.create({ name, email, password, role });
+    const user = await User.create({
+      name,
+      email,
+      password,
+      role,
+      specialty: role === "doctor" ? specialty : undefined,
+    });
     sendToken(res, user);
     res.status(201).json({ user: publicUser(user) });
   } catch (error) {

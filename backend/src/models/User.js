@@ -1,13 +1,15 @@
 import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
+import { SPECIALTIES } from "../config/constants.js";
 
 // The shape of a user document in the "users" collection.
 const userSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true },
-    email: { type: String, required: true, unique: true, lowercase: true },
+    name: { type: String, required: true, trim: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true },
     role: { type: String, enum: ["patient", "doctor", "admin"], default: "patient" },
+    specialty: { type: String, enum: SPECIALTIES }, // only for doctors
   },
   { timestamps: true } // adds createdAt and updatedAt automatically
 );

@@ -1,4 +1,12 @@
+import mongoose from "mongoose";
+import { SPECIALTIES } from "../config/constants.js";
+import Appointment from "../models/Appointment.js";
 import User from "../models/User.js";
+
+// GET /api/specialties  (anyone: used by the register form)
+export function listSpecialties(req, res) {
+  res.json({ specialties: SPECIALTIES });
+}
 
 // GET /api/users  (admin only)
 // Returns every user, newest first, without passwords.
@@ -12,12 +20,77 @@ export async function listUsers(req, res) {
   }
 }
 
-// GET /api/users/doctors  (any logged-in user)
-// Returns the list of doctors, so patients can see who works at the hospital.
+// GET /api/users/doctors?specialty=Cardiology  (any logged-in user)
+// Returns the doctors, optionally only one specialty, sorted by name.
 export async function listDoctors(req, res) {
   try {
-    const doctors = await User.find({ role: "doctor" }).select("name email").sort({ name: 1 });
+    const filter = { role: "doctor" };
+    if (req.query.specialty) filter.specialty = req.query.specialty;
+
+    const doctors = await User.find(filter).select("name email specialty").sort({ name: 1 });
     res.json({ doctors });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/users  (admin only)
+// Lets an admin create any kind of account, including doctors and other admins.
+export async function createUser(req, res) {
+  try {
+    const { name, email, password, role, specialty } = req.body;
+
+    if (!name || !email || !password || !role) {
+      return res.status(400).json({ message: "Name, email, password and role are required" });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+    if (!["patient", "doctor", "admin"].includes(role)) {
+      return res.status(400).json({ message: "Invalid role" });
+    }
+    if (role === "doctor" && !SPECIALTIES.includes(specialty)) {
+      return res.status(400).json({ message: "Please choose a specialty for the doctor" });
+    }
+    if (await User.findOne({ email: email.toLowerCase() })) {
+      return res.status(409).json({ message: "Email is already registered" });
+    }
+
+    const user = await User.create({
+      name,
+      email,
+      password,
+      role,
+      specialty: role === "doctor" ? specialty : undefined,
+    });
+    res.status(201).json({ user: { _id: user._id, name, email: user.email, role, specialty: user.specialty } });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// DELETE /api/users/:id  (admin only)
+// Deletes a user and all of their appointments.
+export async function deleteUser(req, res) {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+    if (id === req.user._id.toString()) {
+      return res.status(400).json({ message: "You cannot delete your own account" });
+    }
+
+    const user = await User.findByIdAndDelete(id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    await Appointment.deleteMany({ $or: [{ patient: id }, { doctor: id }] });
+    res.json({ message: "User deleted" });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

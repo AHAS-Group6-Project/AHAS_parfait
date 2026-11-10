@@ -1,17 +1,29 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import { apiRequest } from "../api";
+import AuthLayout from "../components/AuthLayout";
+import Icon from "../components/Icon";
 import { useAuth } from "../context/AuthContext";
 
 export default function RegisterPage() {
   const { user, register } = useAuth();
   const navigate = useNavigate();
 
+  const [role, setRole] = useState("patient");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("patient");
+  const [specialty, setSpecialty] = useState("");
+  const [specialties, setSpecialties] = useState([]); // list for the doctor's dropdown
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false); // true while waiting for the server
+  const [loading, setLoading] = useState(false);
+
+  // Load the list of specialties once, for doctors.
+  useEffect(() => {
+    apiRequest("GET", "/specialties")
+      .then((data) => setSpecialties(data.specialties))
+      .catch(() => setSpecialties([]));
+  }, []);
 
   // Already logged in? Skip the register page.
   if (user) return <Navigate to="/dashboard" />;
@@ -21,7 +33,7 @@ export default function RegisterPage() {
     setError("");
     setLoading(true);
     try {
-      await register(name, email, password, role);
+      await register({ name, email, password, role, specialty });
       navigate("/dashboard");
     } catch (err) {
       setError(err.message);
@@ -30,48 +42,90 @@ export default function RegisterPage() {
   }
 
   return (
-    <form className="card" onSubmit={handleSubmit}>
-      <p className="app-name">AHAS</p>
-      <h1>Create an account</h1>
-      <p className="subtitle">Register as a patient or a doctor.</p>
+    <AuthLayout>
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <h1>Create your account</h1>
+        <p className="lead">Book and manage hospital appointments online.</p>
 
-      {error && <p className="error">{error}</p>}
+        {error && (
+          <div className="alert alert-error">
+            <Icon name="alert" size={16} />
+            {error}
+          </div>
+        )}
 
-      <label>Full name</label>
-      <input placeholder="e.g. Jane Doe" value={name} onChange={(e) => setName(e.target.value)} required />
+        <div className="field">
+          <label>I am registering as</label>
+          <div className="segmented">
+            <button type="button" className={role === "patient" ? "active" : ""} onClick={() => setRole("patient")}>
+              Patient
+            </button>
+            <button type="button" className={role === "doctor" ? "active" : ""} onClick={() => setRole("doctor")}>
+              Doctor
+            </button>
+          </div>
+        </div>
 
-      <label>Email</label>
-      <input
-        type="email"
-        placeholder="you@example.com"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        required
-      />
+        <div className="field">
+          <label htmlFor="name">Full name</label>
+          <input
+            id="name"
+            placeholder={role === "doctor" ? "Dr. Jane Doe" : "Jane Doe"}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </div>
 
-      <label>Password</label>
-      <input
-        type="password"
-        placeholder="At least 6 characters"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        minLength={6}
-        required
-      />
+        {/* Only doctors choose a specialty */}
+        {role === "doctor" && (
+          <div className="field">
+            <label htmlFor="specialty">Specialty</label>
+            <select id="specialty" value={specialty} onChange={(e) => setSpecialty(e.target.value)} required>
+              <option value="">Choose your specialty</option>
+              {specialties.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
-      <label>I am a</label>
-      <select value={role} onChange={(e) => setRole(e.target.value)}>
-        <option value="patient">Patient</option>
-        <option value="doctor">Doctor</option>
-      </select>
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
 
-      <button type="submit" disabled={loading}>
-        {loading ? "Creating account..." : "Register"}
-      </button>
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            placeholder="Create a password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            minLength={6}
+            required
+          />
+          <span className="hint">At least 6 characters.</span>
+        </div>
 
-      <p className="center">
-        Already have an account? <Link to="/login">Log in</Link>
-      </p>
-    </form>
+        <button type="submit" className="btn btn-lg btn-block" disabled={loading}>
+          {loading ? "Creating account..." : "Create account"}
+        </button>
+
+        <p className="auth-switch">
+          Already have an account? <Link to="/login">Log in</Link>
+        </p>
+      </form>
+    </AuthLayout>
   );
 }

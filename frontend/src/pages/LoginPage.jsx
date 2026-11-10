@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
+import AuthLayout from "../components/AuthLayout";
+import Icon from "../components/Icon";
 import { useAuth } from "../context/AuthContext";
 
 export default function LoginPage() {
@@ -28,38 +30,50 @@ export default function LoginPage() {
   }
 
   return (
-    <form className="card" onSubmit={handleSubmit}>
-      <p className="app-name">AHAS</p>
-      <h1>Log in</h1>
-      <p className="subtitle">Welcome back! Please enter your details.</p>
+    <AuthLayout>
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <h1>Log in</h1>
+        <p className="lead">Welcome back. Enter your details to access your account.</p>
 
-      {error && <p className="error">{error}</p>}
+        {error && (
+          <div className="alert alert-error">
+            <Icon name="alert" size={16} />
+            {error}
+          </div>
+        )}
 
-      <label>Email</label>
-      <input
-        type="email"
-        placeholder="you@example.com"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        required
-      />
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <input
+            id="email"
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
 
-      <label>Password</label>
-      <input
-        type="password"
-        placeholder="Your password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        required
-      />
+        <div className="field">
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            placeholder="Your password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </div>
 
-      <button type="submit" disabled={loading}>
-        {loading ? "Logging in..." : "Log in"}
-      </button>
+        <button type="submit" className="btn btn-lg btn-block" disabled={loading}>
+          {loading ? "Logging in..." : "Log in"}
+        </button>
 
-      <p className="center">
-        No account? <Link to="/register">Register</Link>
-      </p>
-    </form>
+        <p className="auth-switch">
+          Don't have an account? <Link to="/register">Create one</Link>
+        </p>
+      </form>
+    </AuthLayout>
   );
 }

@@ -32,8 +32,8 @@ async function call(method, path, { body, cookie } = {}) {
 }
 
 // Log in and return the cookie, to make requests as that user.
-async function loginAs(email) {
-  const res = await call("POST", "/api/auth/login", { body: { email, password: "password123" } });
+async function loginAs(email, password = "password123") {
+  const res = await call("POST", "/api/auth/login", { body: { email, password } });
   return res.cookie;
 }
 
@@ -195,5 +195,234 @@ describe("GET /api/users/doctors", () => {
       res.data.doctors.map((d) => d.name),
       ["Dr. Test"]
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Specialties, assistant, appointments and user management
+// ---------------------------------------------------------------------------
+
+// The date "days" days from today, as "YYYY-MM-DD".
+function inDays(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+describe("GET /api/specialties", () => {
+  test("lists the specialties (no login needed)", async () => {
+    const res = await call("GET", "/api/specialties");
+    assert.equal(res.status, 200);
+    assert.ok(res.data.specialties.includes("Cardiology"));
+  });
+});
+
+describe("Registering a doctor", () => {
+  test("requires a specialty (400)", async () => {
+    const res = await call("POST", "/api/auth/register", {
+      body: { name: "Dr. No Specialty", email: "nospec@test.com", password: "secret1", role: "doctor" },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("saves the specialty", async () => {
+    const res = await call("POST", "/api/auth/register", {
+      body: { name: "Dr. Heart", email: "heart@test.com", password: "secret1", role: "doctor", specialty: "Cardiology" },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.data.user.specialty, "Cardiology");
+  });
+});
+
+describe("POST /api/assistant/triage", () => {
+  test("refuses a visitor who is not logged in (401)", async () => {
+    const res = await call("POST", "/api/assistant/triage", { body: { message: "headache" } });
+    assert.equal(res.status, 401);
+  });
+
+  test("requires a description (400)", async () => {
+    const res = await call("POST", "/api/assistant/triage", {
+      cookie: await loginAs("patient@test.com"),
+      body: { message: "  " },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("suggests Cardiology and its doctors for heart symptoms", async () => {
+    const res = await call("POST", "/api/assistant/triage", {
+      cookie: await loginAs("patient@test.com"),
+      body: { message: "I feel palpitations and my chest is tight" },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.specialty, "Cardiology");
+    assert.equal(res.data.urgent, false);
+    assert.deepEqual(
+      res.data.doctors.map((d) => d.name),
+      ["Dr. Heart"]
+    );
+  });
+
+  test("flags emergencies", async () => {
+    const res = await call("POST", "/api/assistant/triage", {
+      cookie: await loginAs("patient@test.com"),
+      body: { message: "My father has severe chest pain and difficulty breathing" },
+    });
+    assert.equal(res.data.urgent, true);
+  });
+});
+
+describe("Appointments", () => {
+  let doctorId;
+  let appointmentId;
+  const date = inDays(2);
+
+  before(async () => {
+    const doctor = await User.findOne({ email: "doctor@test.com" });
+    doctorId = doctor._id.toString();
+  });
+
+  test("a patient books an appointment (201, pending)", async () => {
+    const res = await call("POST", "/api/appointments", {
+      cookie: await loginAs("patient@test.com"),
+      body: { doctorId, date, time: "10:00", reason: "Check-up" },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.data.appointment.status, "pending");
+    assert.equal(res.data.appointment.doctor.name, "Dr. Test");
+    appointmentId = res.data.appointment._id;
+  });
+
+  test("the booked time is no longer available", async () => {
+    const res = await call("GET", `/api/appointments/slots?doctor=${doctorId}&date=${date}`, {
+      cookie: await loginAs("patient@test.com"),
+    });
+    assert.equal(res.status, 200);
+    const slot = res.data.slots.find((s) => s.time === "10:00");
+    assert.equal(slot.available, false);
+  });
+
+  test("the same time can't be booked twice (409)", async () => {
+    const res = await call("POST", "/api/appointments", {
+      cookie: await loginAs("new@test.com", "secret1"),
+      body: { doctorId, date, time: "10:00", reason: "Another visit" },
+    });
+    assert.equal(res.status, 409);
+  });
+
+  test("a date in the past is refused (400)", async () => {
+    const res = await call("POST", "/api/appointments", {
+      cookie: await loginAs("patient@test.com"),
+      body: { doctorId, date: inDays(-1), time: "11:00", reason: "Too late" },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("a doctor can't book (403)", async () => {
+    const res = await call("POST", "/api/appointments", {
+      cookie: await loginAs("doctor@test.com"),
+      body: { doctorId, date, time: "11:00", reason: "Not allowed" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("each role sees the right appointments", async () => {
+    const asPatient = await call("GET", "/api/appointments", { cookie: await loginAs("patient@test.com") });
+    const asDoctor = await call("GET", "/api/appointments", { cookie: await loginAs("doctor@test.com") });
+    const asOther = await call("GET", "/api/appointments", { cookie: await loginAs("new@test.com", "secret1") });
+    const asAdmin = await call("GET", "/api/appointments", { cookie: await loginAs("admin@test.com") });
+    assert.equal(asPatient.data.appointments.length, 1);
+    assert.equal(asDoctor.data.appointments.length, 1);
+    assert.equal(asOther.data.appointments.length, 0);
+    assert.equal(asAdmin.data.appointments.length, 1);
+  });
+
+  test("a patient can't confirm (403)", async () => {
+    const res = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
+      cookie: await loginAs("patient@test.com"),
+      body: { status: "confirmed" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("another doctor can't touch it (403)", async () => {
+    const res = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
+      cookie: await loginAs("heart@test.com", "secret1"),
+      body: { status: "confirmed" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("the doctor confirms, then completes with notes", async () => {
+    const cookie = await loginAs("doctor@test.com");
+    const confirmed = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
+      cookie,
+      body: { status: "confirmed" },
+    });
+    assert.equal(confirmed.data.appointment.status, "confirmed");
+
+    const completed = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
+      cookie,
+      body: { status: "completed", notes: "All good" },
+    });
+    assert.equal(completed.data.appointment.status, "completed");
+    assert.equal(completed.data.appointment.notes, "All good");
+  });
+
+  test("a closed appointment can't be changed (400)", async () => {
+    const res = await call("PATCH", `/api/appointments/${appointmentId}/status`, {
+      cookie: await loginAs("patient@test.com"),
+      body: { status: "cancelled" },
+    });
+    assert.equal(res.status, 400);
+  });
+
+  test("a patient cancels, and the time becomes free again", async () => {
+    const cookie = await loginAs("patient@test.com");
+    const booked = await call("POST", "/api/appointments", {
+      cookie,
+      body: { doctorId, date, time: "14:00", reason: "Follow-up" },
+    });
+    const cancelled = await call("PATCH", `/api/appointments/${booked.data.appointment._id}/status`, {
+      cookie,
+      body: { status: "cancelled" },
+    });
+    assert.equal(cancelled.data.appointment.status, "cancelled");
+
+    const slots = await call("GET", `/api/appointments/slots?doctor=${doctorId}&date=${date}`, { cookie });
+    assert.equal(slots.data.slots.find((s) => s.time === "14:00").available, true);
+  });
+});
+
+describe("User management (admin)", () => {
+  test("a patient can't create users (403)", async () => {
+    const res = await call("POST", "/api/users", {
+      cookie: await loginAs("patient@test.com"),
+      body: { name: "X", email: "x@test.com", password: "secret1", role: "admin" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("an admin creates a doctor", async () => {
+    const res = await call("POST", "/api/users", {
+      cookie: await loginAs("admin@test.com"),
+      body: { name: "Dr. Skin", email: "skin@test.com", password: "secret1", role: "doctor", specialty: "Dermatology" },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.data.user.specialty, "Dermatology");
+  });
+
+  test("an admin can't delete their own account (400)", async () => {
+    const admin = await User.findOne({ email: "admin@test.com" });
+    const res = await call("DELETE", `/api/users/${admin._id}`, { cookie: await loginAs("admin@test.com") });
+    assert.equal(res.status, 400);
+  });
+
+  test("an admin deletes a user and their appointments", async () => {
+    const patient = await User.findOne({ email: "patient@test.com" });
+    const res = await call("DELETE", `/api/users/${patient._id}`, { cookie: await loginAs("admin@test.com") });
+    assert.equal(res.status, 200);
+
+    const left = await call("GET", "/api/appointments", { cookie: await loginAs("admin@test.com") });
+    assert.equal(left.data.appointments.length, 0);
   });
 });
