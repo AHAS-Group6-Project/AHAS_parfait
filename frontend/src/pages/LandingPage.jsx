@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import heroDoctor from "../assets/hero-doctor.jpg"; // Vite turns this into the image's URL
 import Icon from "../components/Icon";
 import Logo from "../components/Logo";
 import { useAuth } from "../context/AuthContext";
@@ -131,30 +132,28 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* A static preview of the booking assistant */}
-          <div className="preview" aria-label="Preview of the booking assistant">
-            <div className="preview-header">
-              Booking assistant
-              <span className="online">Online</span>
-            </div>
-            <div className="chat-messages" style={{ padding: 0 }}>
-              <div className="message message-bot">Describe your symptoms or the reason for your visit.</div>
-              <div className="message message-user">I have had headaches and dizziness for a week.</div>
-              <div className="message message-bot">
-                A Neurology specialist is the best fit. Dr. Kenji Tanaka has free times on Thursday.
-              </div>
-              <div className="chat-options">
-                <span className="option">09:30</span>
-                <span className="option selected">10:00</span>
-                <span className="option">11:30</span>
-              </div>
-            </div>
-            <div className="preview-confirm">
+          {/* Photo of a doctor, with two small cards showing what the system does */}
+          <div className="hero-visual">
+            <img className="hero-photo" src={heroDoctor} alt="A doctor in a white coat with a stethoscope" />
+
+            <div className="float-card float-top">
+              <span className="feature-icon">
+                <Icon name="chat" />
+              </span>
               <div>
-                <strong>Thu, 13 Nov, 10:00</strong>
-                <div className="muted small">Dr. Kenji Tanaka, Neurology</div>
+                <div className="float-label">Assistant suggestion</div>
+                <div className="float-value">Cardiology specialist</div>
               </div>
-              <span className="badge badge-pending">Pending</span>
+            </div>
+
+            <div className="float-card float-bottom">
+              <span className="feature-icon float-icon-success">
+                <Icon name="check" />
+              </span>
+              <div>
+                <div className="float-label">Appointment confirmed</div>
+                <div className="float-value">Thu, 10:00 &middot; Cardiology</div>
+              </div>
             </div>
           </div>
         </div>

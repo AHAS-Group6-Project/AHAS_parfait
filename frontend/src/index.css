@@ -196,22 +196,84 @@ a:hover {
   color: var(--primary);
 }
 
-/* The product preview on the right of the hero */
-.preview {
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 20px;
+/* The doctor photo on the right of the hero */
+.hero-visual {
+  position: relative;
+  max-width: 440px;
+  width: 100%;
+  justify-self: center;
 }
 
-.preview-header {
+/* A light sky-blue block behind the photo, slightly offset */
+.hero-visual::before {
+  content: "";
+  position: absolute;
+  inset: 28px -18px -18px 28px;
+  background: var(--primary-light);
+  border-radius: 24px;
+}
+
+.hero-photo {
+  position: relative; /* sits above the block */
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 6;
+  object-fit: cover;
+  border-radius: 20px;
+}
+
+/* The small white cards floating over the photo */
+.float-card {
+  position: absolute;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  font-weight: 600;
-  margin-bottom: 16px;
+  gap: 12px;
+  padding: 12px 16px 12px 12px;
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
 }
 
+.float-card .feature-icon {
+  width: 38px;
+  height: 38px;
+  margin: 0;
+}
+
+.float-top {
+  top: 32px;
+  left: -36px;
+}
+
+.float-bottom {
+  bottom: 40px;
+  right: -28px;
+}
+
+.float-card .float-icon-success {
+  background: #ecfdf3;
+  color: #067647;
+}
+
+/* On smaller screens, keep the bottom card inside the photo */
+@media (max-width: 1100px) {
+  .float-bottom {
+    right: 12px;
+  }
+}
+
+.float-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.float-value {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* "Online" with a small dot (booking assistant header) */
 .online {
   display: flex;
   align-items: center;
@@ -227,19 +289,6 @@ a:hover {
   height: 8px;
   border-radius: 50%;
   background: var(--primary);
-}
-
-.preview-confirm {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 14px;
-  background: var(--white);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: 14px;
 }
 
 .section {
@@ -473,6 +522,15 @@ a:hover {
 @media (max-width: 560px) {
   .hero h1 {
     font-size: 34px;
+  }
+  /* Keep the floating cards inside the screen on phones */
+  .float-top {
+    left: 12px;
+    top: 16px;
+  }
+  .float-bottom {
+    right: 12px;
+    bottom: 16px;
   }
   .feature-grid,
   .specialty-grid {

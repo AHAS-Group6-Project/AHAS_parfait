@@ -115,7 +115,9 @@ frontend/src/
   pages/dashboard/              overviews, booking assistant, appointments, doctors, users
 ```
 
-Styling is plain CSS in [frontend/src/index.css](frontend/src/index.css) (no CSS framework).
+Styling is plain CSS in [frontend/src/index.css](frontend/src/index.css) (no CSS framework). The color scheme is white and sky blue.
+
+The doctor photo on the landing page ([frontend/src/assets/hero-doctor.jpg](frontend/src/assets/hero-doctor.jpg)) is a free stock photo from Unsplash ([source image](https://images.unsplash.com/photo-1612349317150-e413f6a5b16d)), used under the [Unsplash License](https://unsplash.com/license).
 
 ## Deploying
 
