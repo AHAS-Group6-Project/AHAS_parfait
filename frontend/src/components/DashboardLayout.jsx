@@ -11,16 +11,19 @@ const MENU = {
     { to: "/dashboard/book", label: "Book with chatbot", icon: "chat" },
     { to: "/dashboard/appointments", label: "My appointments", icon: "calendar" },
     { to: "/dashboard/doctors", label: "Find a doctor", icon: "doctor" },
+    { to: "/dashboard/security", label: "Security", icon: "shield" },
   ],
   doctor: [
     { to: "/dashboard", label: "Overview", icon: "home" },
     { to: "/dashboard/appointments", label: "My schedule", icon: "calendar" },
+    { to: "/dashboard/security", label: "Security", icon: "shield" },
   ],
   admin: [
     { to: "/dashboard", label: "Overview", icon: "home" },
     { to: "/dashboard/appointments", label: "Appointments", icon: "calendar" },
     { to: "/dashboard/users", label: "Users", icon: "users" },
     { to: "/dashboard/doctors", label: "Doctors", icon: "doctor" },
+    { to: "/dashboard/security", label: "Security", icon: "shield" },
   ],
 };
 

@@ -1,7 +1,21 @@
 import jwt from "jsonwebtoken";
+import QRCode from "qrcode";
 import { SPECIALTIES } from "../config/constants.js";
 import { isValidEmail, passwordProblem } from "../config/validation.js";
 import User from "../models/User.js";
+import { appUrl, sendEmail } from "../services/mailer.js";
+import {
+  decrypt,
+  encrypt,
+  generateBackupCodes,
+  normalizeBackupCode,
+  randomToken,
+  sha256,
+} from "../services/security.js";
+import { generateSecret, otpauthUrl, verifyCode } from "../services/totp.js";
+
+const RESET_LINK_MINUTES = 30; // how long a password reset link works
+const TWO_FACTOR_LOGIN_MINUTES = 5; // how long the user has to type their code after the password
 
 // Create a token for the user and store it in a cookie.
 // httpOnly means JavaScript in the browser cannot read the cookie (safer).
@@ -18,7 +32,42 @@ function sendToken(res, user) {
 
 // Remove the password before sending a user back to the browser.
 function publicUser(user) {
-  return { id: user._id, name: user.name, email: user.email, role: user.role, specialty: user.specialty };
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    specialty: user.specialty,
+    twoFactorEnabled: Boolean(user.twoFactorEnabled),
+  };
+}
+
+// Checks a second-factor code: either the 6 digits from the authenticator app, or a backup code.
+// The user must be loaded with +twoFactorSecret. Returns { ok, usedBackupCode }.
+async function checkSecondFactor(user, code) {
+  if (typeof code !== "string" || !code.trim()) return { ok: false };
+  const typed = code.replace(/\s/g, "");
+
+  // 6 digits: a code from the authenticator app.
+  if (/^\d{6}$/.test(typed)) {
+    const step = verifyCode(decrypt(user.twoFactorSecret), typed);
+    if (step === null) return { ok: false };
+    // Accept each code only once: record its step, but only if it is newer than the last one used.
+    // Doing the check inside the update makes it safe even if two requests arrive at the same time.
+    const result = await User.updateOne(
+      { _id: user._id, $or: [{ twoFactorLastStep: { $exists: false } }, { twoFactorLastStep: { $lt: step } }] },
+      { $set: { twoFactorLastStep: step } }
+    );
+    return { ok: result.modifiedCount === 1 };
+  }
+
+  // Otherwise: a backup code. Remove it from the list so it can only be used once.
+  const hash = sha256(normalizeBackupCode(typed));
+  const result = await User.updateOne(
+    { _id: user._id, twoFactorBackupCodes: hash },
+    { $pull: { twoFactorBackupCodes: hash } }
+  );
+  return { ok: result.modifiedCount === 1, usedBackupCode: true };
 }
 
 // POST /api/auth/register
@@ -82,8 +131,63 @@ export async function login(req, res) {
       return res.status(401).json({ message: "Invalid email or password" });
     }
 
+    // Two-factor authentication: the password was right, but the user must also type a code
+    // from their authenticator app. We don't log them in yet: we give them a short-lived
+    // "half-way" token that only POST /api/auth/login/2fa accepts.
+    if (user.twoFactorEnabled) {
+      const ticket = jwt.sign({ id: user._id, purpose: "2fa" }, process.env.JWT_SECRET, {
+        expiresIn: `${TWO_FACTOR_LOGIN_MINUTES}m`,
+      });
+      res.cookie("twoFactorTicket", ticket, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "strict",
+        path: "/api/auth",
+        maxAge: TWO_FACTOR_LOGIN_MINUTES * 60 * 1000,
+      });
+      return res.json({ twoFactorRequired: true });
+    }
+
     sendToken(res, user);
     res.json({ user: publicUser(user) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/login/2fa  (second step of the login, for users with two-factor authentication)
+export async function loginTwoFactor(req, res) {
+  try {
+    let payload;
+    try {
+      payload = jwt.verify(req.cookies.twoFactorTicket || "", process.env.JWT_SECRET);
+    } catch {
+      payload = null;
+    }
+    if (!payload || payload.purpose !== "2fa") {
+      return res.status(401).json({ message: "Your login expired. Please enter your email and password again." });
+    }
+
+    const user = await User.findById(payload.id).select("+twoFactorSecret");
+    if (!user || !user.twoFactorEnabled) {
+      return res.status(401).json({ message: "Your login expired. Please enter your email and password again." });
+    }
+
+    const { ok, usedBackupCode } = await checkSecondFactor(user, req.body.code);
+    if (!ok) {
+      return res.status(401).json({ message: "Invalid code. Please try again." });
+    }
+
+    res.clearCookie("twoFactorTicket", { path: "/api/auth" });
+    sendToken(res, user);
+
+    const answer = { user: publicUser(user) };
+    if (usedBackupCode) {
+      const fresh = await User.findById(user._id).select("+twoFactorBackupCodes");
+      answer.backupCodesLeft = fresh.twoFactorBackupCodes.length;
+    }
+    res.json(answer);
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });
@@ -93,10 +197,184 @@ export async function login(req, res) {
 // POST /api/auth/logout
 export function logout(req, res) {
   res.clearCookie("token");
+  res.clearCookie("twoFactorTicket", { path: "/api/auth" });
   res.json({ message: "Logged out" });
 }
 
 // GET /api/auth/me  (protected: requireAuth runs first and sets req.user)
 export function me(req, res) {
   res.json({ user: publicUser(req.user) });
+}
+
+// POST /api/auth/forgot-password
+// Emails a link to choose a new password. The answer is the same whether the email has an
+// account or not, so nobody can use this page to find out who is registered.
+export async function forgotPassword(req, res) {
+  const answer = { message: "If an account exists for this email, we sent a link to reset the password." };
+  try {
+    const { email } = req.body;
+    if (typeof email !== "string" || !isValidEmail(email)) {
+      return res.status(400).json({ message: "Please enter a valid email address" });
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() });
+    if (!user) return res.json(answer);
+
+    // A long random token goes in the link; the database only keeps its hash.
+    // A new request replaces any older link.
+    const token = randomToken();
+    user.passwordResetTokenHash = sha256(token);
+    user.passwordResetExpires = new Date(Date.now() + RESET_LINK_MINUTES * 60 * 1000);
+    await user.save();
+
+    const link = `${appUrl()}/reset-password?token=${token}`;
+    await sendEmail({
+      to: user.email,
+      subject: "Reset your CHAS password",
+      text:
+        `Hello ${user.name},\n\n` +
+        `We received a request to reset the password of your CHAS account.\n` +
+        `To choose a new password, open this link within ${RESET_LINK_MINUTES} minutes:\n\n${link}\n\n` +
+        `If you did not ask for this, you can ignore this email: your password will not change.\n`,
+    });
+
+    res.json(answer);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/reset-password
+// Sets a new password using the token from the email link. The user then logs in normally
+// (with their two-factor code if it is turned on: resetting the password does not skip it).
+export async function resetPassword(req, res) {
+  try {
+    const { token, password } = req.body;
+
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      return res.status(400).json({ message: "This reset link is invalid or has expired. Please ask for a new one." });
+    }
+    const weakPassword = passwordProblem(password);
+    if (weakPassword) {
+      return res.status(400).json({ message: weakPassword });
+    }
+
+    const user = await User.findOne({
+      passwordResetTokenHash: sha256(token),
+      passwordResetExpires: { $gt: new Date() },
+    });
+    if (!user) {
+      return res.status(400).json({ message: "This reset link is invalid or has expired. Please ask for a new one." });
+    }
+
+    user.password = password; // hashed by the model before saving; also signs out other devices
+    user.passwordResetTokenHash = undefined; // the link can't be used twice
+    user.passwordResetExpires = undefined;
+    await user.save();
+
+    await sendEmail({
+      to: user.email,
+      subject: "Your CHAS password was changed",
+      text:
+        `Hello ${user.name},\n\n` +
+        `The password of your CHAS account was just changed, and every device was logged out.\n` +
+        `If this wasn't you, reset your password again right away and contact the hospital.\n`,
+    });
+
+    res.json({ message: "Your password was changed. You can now log in." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/2fa/setup  (logged in)
+// First step of turning on two-factor authentication: creates a secret and returns it as a QR
+// code to scan with an authenticator app. It is only switched on once the user confirms a code.
+export async function setupTwoFactor(req, res) {
+  try {
+    if (req.user.twoFactorEnabled) {
+      return res.status(400).json({ message: "Two-factor authentication is already on" });
+    }
+
+    const secret = generateSecret();
+    await User.updateOne({ _id: req.user._id }, { $set: { twoFactorPendingSecret: encrypt(secret) } });
+
+    const url = otpauthUrl(secret, req.user.email);
+    const qrCode = await QRCode.toDataURL(url, { margin: 1, width: 220 });
+    res.json({ qrCode, secret, otpauthUrl: url });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/2fa/enable  (logged in)
+// Second step: the user types a code from the app, which proves it was set up correctly.
+// Returns backup codes, shown once.
+export async function enableTwoFactor(req, res) {
+  try {
+    const user = await User.findById(req.user._id).select("+twoFactorPendingSecret");
+    if (user.twoFactorEnabled) {
+      return res.status(400).json({ message: "Two-factor authentication is already on" });
+    }
+    if (!user.twoFactorPendingSecret) {
+      return res.status(400).json({ message: "Start the setup first" });
+    }
+
+    const secret = decrypt(user.twoFactorPendingSecret);
+    const step = verifyCode(secret, typeof req.body.code === "string" ? req.body.code.trim() : "");
+    if (step === null) {
+      return res.status(400).json({ message: "Invalid code. Check the time on your phone and try again." });
+    }
+
+    const backupCodes = generateBackupCodes();
+    user.twoFactorEnabled = true;
+    user.twoFactorSecret = user.twoFactorPendingSecret;
+    user.twoFactorPendingSecret = undefined;
+    user.twoFactorBackupCodes = backupCodes.map((code) => sha256(normalizeBackupCode(code)));
+    user.twoFactorLastStep = step;
+    await user.save();
+
+    res.json({ user: publicUser(user), backupCodes });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/2fa/disable  (logged in)
+// Needs the password and a current code (or a backup code), so someone using an unlocked
+// computer can't turn it off.
+export async function disableTwoFactor(req, res) {
+  try {
+    const { password, code } = req.body;
+    if (typeof password !== "string" || !password) {
+      return res.status(400).json({ message: "Password and code are required" });
+    }
+
+    const user = await User.findById(req.user._id).select("+password +twoFactorSecret");
+    if (!user.twoFactorEnabled) {
+      return res.status(400).json({ message: "Two-factor authentication is already off" });
+    }
+    if (!(await user.comparePassword(password))) {
+      return res.status(401).json({ message: "Wrong password" });
+    }
+    if (!(await checkSecondFactor(user, code)).ok) {
+      return res.status(401).json({ message: "Invalid code" });
+    }
+
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: { twoFactorEnabled: false },
+        $unset: { twoFactorSecret: 1, twoFactorPendingSecret: 1, twoFactorBackupCodes: 1, twoFactorLastStep: 1 },
+      }
+    );
+    res.json({ user: publicUser({ ...user.toObject(), twoFactorEnabled: false }) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
 }

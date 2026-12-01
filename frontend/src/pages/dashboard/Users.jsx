@@ -48,6 +48,26 @@ export default function Users() {
     }
   }
 
+  // For a user who lost their phone and their backup codes. Check who is asking first!
+  async function handleResetTwoFactor(user) {
+    if (
+      !window.confirm(
+        `Turn off two-factor authentication for ${user.name}? Only do this after checking, in person or by phone, that they really asked for it.`
+      )
+    ) {
+      return;
+    }
+    setError("");
+    setSuccess("");
+    try {
+      await apiRequest("DELETE", `/users/${user._id}/2fa`);
+      setUsers(users.map((u) => (u._id === user._id ? { ...u, twoFactorEnabled: false } : u)));
+      setSuccess(`Two-factor authentication was turned off for ${user.name}.`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleDelete(user) {
     if (!window.confirm(`Delete ${user.name}? Their appointments will also be deleted.`)) return;
     setError("");
@@ -182,6 +202,7 @@ export default function Users() {
                 <th>User</th>
                 <th>Role</th>
                 <th>Specialty</th>
+                <th>2FA</th>
                 <th>Joined</th>
                 <th></th>
               </tr>
@@ -202,11 +223,17 @@ export default function Users() {
                     <StatusBadge value={u.role} />
                   </td>
                   <td className="muted">{u.specialty || "-"}</td>
+                  <td className="muted">{u.twoFactorEnabled ? "On" : "Off"}</td>
                   <td className="muted">{new Date(u.createdAt).toLocaleDateString("en-GB")}</td>
                   <td>
                     {/* An admin can't delete their own account */}
                     {u._id !== me.id && (
                       <div className="cell-actions">
+                        {u.twoFactorEnabled && (
+                          <button className="btn btn-sm btn-outline" onClick={() => handleResetTwoFactor(u)}>
+                            Reset 2FA
+                          </button>
+                        )}
                         <button className="btn btn-sm btn-danger" onClick={() => handleDelete(u)}>
                           Delete
                         </button>

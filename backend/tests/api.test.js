@@ -452,3 +452,259 @@ describe("User management (admin)", () => {
     assert.equal(left.data.appointments.length, 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Password recovery and two-factor authentication
+// ---------------------------------------------------------------------------
+
+const { sentEmails } = await import("../src/services/mailer.js");
+const { generateCode, currentStep } = await import("../src/services/totp.js");
+
+// Sends a request and returns every cookie the server set, by name (e.g. cookies.token).
+async function callWithCookies(method, path, { body, cookie } = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (cookie) headers.Cookie = cookie;
+  const res = await fetch(baseUrl + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const cookies = {};
+  for (const line of res.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    cookies[pair.slice(0, pair.indexOf("="))] = pair;
+  }
+  return { status: res.status, data: await res.json(), cookies };
+}
+
+// The reset token from the last email sent to an address.
+function lastResetToken(email) {
+  const mail = sentEmails.filter((m) => m.to === email).at(-1);
+  return mail?.text.match(/reset-password\?token=([a-f0-9]+)/)?.[1];
+}
+
+describe("TOTP codes", () => {
+  test("match the official test vector (RFC 6238)", () => {
+    // Secret "12345678901234567890" in base32; at 59 seconds the 8-digit code is 94287082.
+    const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    assert.equal(generateCode(secret, currentStep(59 * 1000)), "287082");
+  });
+});
+
+describe("Password recovery", () => {
+  before(async () => {
+    await User.create({ name: "Forgetful", email: "forgetful@test.com", password: "password123", role: "patient" });
+  });
+
+  test("rejects an invalid email (400)", async () => {
+    const res = await call("POST", "/api/auth/forgot-password", { body: { email: { $ne: "" } } });
+    assert.equal(res.status, 400);
+  });
+
+  test("gives the same answer for an unknown email, and sends nothing", async () => {
+    const before = sentEmails.length;
+    const unknown = await call("POST", "/api/auth/forgot-password", { body: { email: "nobody@test.com" } });
+    const known = await call("POST", "/api/auth/forgot-password", { body: { email: "forgetful@test.com" } });
+    assert.equal(unknown.status, 200);
+    assert.equal(unknown.data.message, known.data.message);
+    assert.equal(sentEmails.length, before + 1); // only the known email got a message
+  });
+
+  test("emails a link and stores only a hash of the token", async () => {
+    await call("POST", "/api/auth/forgot-password", { body: { email: "Forgetful@Test.com" } });
+    const token = lastResetToken("forgetful@test.com");
+    assert.match(token, /^[a-f0-9]{64}$/);
+
+    const user = await User.findOne({ email: "forgetful@test.com" }).select("+passwordResetTokenHash");
+    assert.ok(user.passwordResetTokenHash);
+    assert.notEqual(user.passwordResetTokenHash, token);
+  });
+
+  test("refuses a wrong token (400)", async () => {
+    const res = await call("POST", "/api/auth/reset-password", { body: { token: "a".repeat(64), password: "newpass123" } });
+    assert.equal(res.status, 400);
+  });
+
+  test("refuses a weak new password (400)", async () => {
+    const token = lastResetToken("forgetful@test.com");
+    const res = await call("POST", "/api/auth/reset-password", { body: { token, password: "short" } });
+    assert.equal(res.status, 400);
+  });
+
+  test("changes the password, logs out other devices, and works only once", async () => {
+    const oldSession = await loginAs("forgetful@test.com");
+    // Tokens are timed to the second: make sure the reset happens in a later second.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+
+    const token = lastResetToken("forgetful@test.com");
+    const res = await call("POST", "/api/auth/reset-password", { body: { token, password: "newpass123" } });
+    assert.equal(res.status, 200);
+
+    assert.equal((await call("GET", "/api/auth/me", { cookie: oldSession })).status, 401);
+    const oldPassword = await call("POST", "/api/auth/login", { body: { email: "forgetful@test.com", password: "password123" } });
+    assert.equal(oldPassword.status, 401);
+    const newPassword = await call("POST", "/api/auth/login", { body: { email: "forgetful@test.com", password: "newpass123" } });
+    assert.equal(newPassword.status, 200);
+    assert.equal((await call("GET", "/api/auth/me", { cookie: newPassword.cookie })).status, 200);
+
+    const again = await call("POST", "/api/auth/reset-password", { body: { token, password: "another123" } });
+    assert.equal(again.status, 400);
+
+    const user = await User.findOne({ email: "forgetful@test.com" }).select("+passwordResetTokenHash +passwordResetExpires");
+    assert.equal(user.passwordResetTokenHash, undefined);
+    assert.equal(user.passwordResetExpires, undefined);
+  });
+
+  test("refuses an expired link (400)", async () => {
+    await call("POST", "/api/auth/forgot-password", { body: { email: "forgetful@test.com" } });
+    const token = lastResetToken("forgetful@test.com");
+    await User.updateOne({ email: "forgetful@test.com" }, { $set: { passwordResetExpires: new Date(Date.now() - 1000) } });
+    const res = await call("POST", "/api/auth/reset-password", { body: { token, password: "another123" } });
+    assert.equal(res.status, 400);
+  });
+});
+
+describe("Two-factor authentication", () => {
+  const email = "secure@test.com";
+  let session; // login cookie of the user
+  let secret;
+  let backupCodes;
+
+  before(async () => {
+    await User.create({ name: "Secure User", email, password: "password123", role: "patient" });
+    session = await loginAs(email);
+  });
+
+  test("setup requires a login (401)", async () => {
+    const res = await call("POST", "/api/auth/2fa/setup");
+    assert.equal(res.status, 401);
+  });
+
+  test("setup returns a QR code and a secret", async () => {
+    const res = await call("POST", "/api/auth/2fa/setup", { cookie: session });
+    assert.equal(res.status, 200);
+    assert.match(res.data.qrCode, /^data:image\/png;base64,/);
+    assert.match(res.data.secret, /^[A-Z2-7]{32}$/);
+    assert.match(res.data.otpauthUrl, /^otpauth:\/\/totp\//);
+    secret = res.data.secret;
+  });
+
+  test("refuses a wrong code when turning it on (400)", async () => {
+    const res = await call("POST", "/api/auth/2fa/enable", { cookie: session, body: { code: "000000" } });
+    assert.equal(res.status, 400);
+  });
+
+  test("turns on with a right code and returns 8 backup codes", async () => {
+    const res = await call("POST", "/api/auth/2fa/enable", { cookie: session, body: { code: generateCode(secret) } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.twoFactorEnabled, true);
+    assert.equal(res.data.backupCodes.length, 8);
+    backupCodes = res.data.backupCodes;
+  });
+
+  test("stores the secret encrypted and the backup codes hashed", async () => {
+    const user = await User.findOne({ email }).select("+twoFactorSecret +twoFactorBackupCodes");
+    assert.ok(user.twoFactorSecret);
+    assert.ok(!user.twoFactorSecret.includes(secret));
+    assert.ok(!user.twoFactorBackupCodes.includes(backupCodes[0]));
+  });
+
+  test("never sends the secrets to the admin's user list", async () => {
+    const res = await call("GET", "/api/users", { cookie: await loginAs("admin@test.com") });
+    const listed = res.data.users.find((u) => u.email === email);
+    assert.equal(listed.twoFactorEnabled, true);
+    assert.equal(listed.twoFactorSecret, undefined);
+    assert.equal(listed.twoFactorBackupCodes, undefined);
+  });
+
+  test("the password alone no longer logs in", async () => {
+    const res = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.twoFactorRequired, true);
+    assert.equal(res.data.user, undefined);
+    assert.equal(res.cookies.token, undefined); // not logged in yet
+    assert.ok(res.cookies.twoFactorTicket);
+
+    // The half-way token is not a login: it can't be used as one.
+    const ticketValue = res.cookies.twoFactorTicket.split("=")[1];
+    assert.equal((await call("GET", "/api/auth/me", { cookie: "token=" + ticketValue })).status, 401);
+  });
+
+  test("the code step needs the password step first (401)", async () => {
+    const res = await call("POST", "/api/auth/login/2fa", { body: { code: generateCode(secret) } });
+    assert.equal(res.status, 401);
+  });
+
+  test("refuses a wrong code (401)", async () => {
+    const login = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    const res = await call("POST", "/api/auth/login/2fa", { cookie: login.cookies.twoFactorTicket, body: { code: "000000" } });
+    assert.equal(res.status, 401);
+  });
+
+  test("logs in with the right code, which then can't be used again", async () => {
+    // The code used to turn 2FA on is spent, so use the next one (accepted for clock drift).
+    const code = generateCode(secret, currentStep() + 1);
+
+    const login = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    const res = await callWithCookies("POST", "/api/auth/login/2fa", { cookie: login.cookies.twoFactorTicket, body: { code } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.email, email);
+    assert.equal((await call("GET", "/api/auth/me", { cookie: res.cookies.token })).status, 200);
+
+    const replay = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    const again = await call("POST", "/api/auth/login/2fa", { cookie: replay.cookies.twoFactorTicket, body: { code } });
+    assert.equal(again.status, 401);
+  });
+
+  test("a backup code works once", async () => {
+    const login = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    const res = await call("POST", "/api/auth/login/2fa", {
+      cookie: login.cookies.twoFactorTicket,
+      body: { code: backupCodes[0].toUpperCase() }, // case doesn't matter
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.backupCodesLeft, 7);
+
+    const login2 = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "password123" } });
+    const again = await call("POST", "/api/auth/login/2fa", { cookie: login2.cookies.twoFactorTicket, body: { code: backupCodes[0] } });
+    assert.equal(again.status, 401);
+  });
+
+  test("resetting the password does not turn 2FA off", async () => {
+    await call("POST", "/api/auth/forgot-password", { body: { email } });
+    const token = lastResetToken(email);
+    await call("POST", "/api/auth/reset-password", { body: { token, password: "changed123" } });
+    const res = await call("POST", "/api/auth/login", { body: { email, password: "changed123" } });
+    assert.equal(res.data.twoFactorRequired, true);
+  });
+
+  test("turning it off needs the password and a code", async () => {
+    const login = await callWithCookies("POST", "/api/auth/login", { body: { email, password: "changed123" } });
+    const second = await callWithCookies("POST", "/api/auth/login/2fa", {
+      cookie: login.cookies.twoFactorTicket,
+      body: { code: backupCodes[1] },
+    });
+    const cookie = second.cookies.token;
+
+    const wrongPassword = await call("POST", "/api/auth/2fa/disable", { cookie, body: { password: "wrong", code: backupCodes[2] } });
+    assert.equal(wrongPassword.status, 401);
+    const wrongCode = await call("POST", "/api/auth/2fa/disable", { cookie, body: { password: "changed123", code: "000000" } });
+    assert.equal(wrongCode.status, 401);
+
+    const res = await call("POST", "/api/auth/2fa/disable", { cookie, body: { password: "changed123", code: backupCodes[2] } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.twoFactorEnabled, false);
+
+    const plain = await call("POST", "/api/auth/login", { body: { email, password: "changed123" } });
+    assert.equal(plain.data.user.email, email); // logged in with the password only
+  });
+
+  test("an admin can turn it off for a user who lost their phone", async () => {
+    const user = await User.findOne({ email });
+    await User.updateOne({ _id: user._id }, { $set: { twoFactorEnabled: true } });
+
+    const doctor = await call("DELETE", `/api/users/${user._id}/2fa`, { cookie: await loginAs("doctor@test.com") });
+    assert.equal(doctor.status, 403);
+
+    const res = await call("DELETE", `/api/users/${user._id}/2fa`, { cookie: await loginAs("admin@test.com") });
+    assert.equal(res.status, 200);
+    const plain = await call("POST", "/api/auth/login", { body: { email, password: "changed123" } });
+    assert.ok(plain.data.user);
+  });
+});

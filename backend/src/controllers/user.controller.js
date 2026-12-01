@@ -76,6 +76,34 @@ export async function createUser(req, res) {
   }
 }
 
+// DELETE /api/users/:id/2fa  (admin only)
+// Turns off two-factor authentication for a user who lost their phone and their backup codes.
+// The admin should first check, in person or by phone, that the request really comes from them.
+export async function resetTwoFactor(req, res) {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      id,
+      {
+        $set: { twoFactorEnabled: false },
+        $unset: { twoFactorSecret: 1, twoFactorPendingSecret: 1, twoFactorBackupCodes: 1, twoFactorLastStep: 1 },
+      },
+      { new: true }
+    );
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    res.json({ message: "Two-factor authentication turned off" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
 // DELETE /api/users/:id  (admin only)
 // Deletes a user and all of their appointments.
 export async function deleteUser(req, res) {

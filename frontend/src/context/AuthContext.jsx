@@ -17,9 +17,22 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // Returns { twoFactorRequired: true } when the user must still type a code from their
+  // authenticator app (then call verifyTwoFactor). Otherwise the user is logged in.
   async function login(email, password) {
     const data = await apiRequest("POST", "/auth/login", { email, password });
+    if (data.twoFactorRequired) return { twoFactorRequired: true };
     setUser(data.user);
+    return {};
+  }
+
+  // Second step of the login for users with two-factor authentication.
+  // code = the 6 digits from the app, or a backup code. Returns the server's answer
+  // (which says how many backup codes are left if one was used).
+  async function verifyTwoFactor(code) {
+    const data = await apiRequest("POST", "/auth/login/2fa", { code });
+    setUser(data.user);
+    return data;
   }
 
   // fields = { name, email, password, role, specialty }
@@ -34,7 +47,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, setUser, loading, login, verifyTwoFactor, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
