@@ -1,3 +1,4 @@
+import { BOOKABLE_DOCTOR } from "../config/constants.js";
 import User from "../models/User.js";
 import { suggestSpecialty } from "../services/assistant.js";
 
@@ -13,9 +14,12 @@ export async function triage(req, res) {
     const result = suggestSpecialty(message);
 
     // Doctors of that specialty. If there are none yet, offer every doctor instead.
-    let doctors = await User.find({ role: "doctor", specialty: result.specialty }).select("name email specialty");
+    // Only approved, active doctors are suggested.
+    let doctors = await User.find({ role: "doctor", specialty: result.specialty, ...BOOKABLE_DOCTOR }).select(
+      "name email specialty"
+    );
     if (doctors.length === 0) {
-      doctors = await User.find({ role: "doctor" }).select("name email specialty").sort({ name: 1 });
+      doctors = await User.find({ role: "doctor", ...BOOKABLE_DOCTOR }).select("name email specialty").sort({ name: 1 });
     }
 
     res.json({ ...result, doctors });

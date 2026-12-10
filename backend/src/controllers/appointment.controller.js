@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { TIME_SLOTS } from "../config/constants.js";
+import { BOOKABLE_DOCTOR, TIME_SLOTS } from "../config/constants.js";
 import Appointment from "../models/Appointment.js";
 import User from "../models/User.js";
 
@@ -71,7 +71,15 @@ export async function createAppointment(req, res) {
       return res.status(400).json({ message: "Invalid doctor" });
     }
 
-    const doctor = await User.findOne({ _id: doctorId, role: "doctor" });
+    // Patients must confirm their email first, so the hospital can reach them about the visit.
+    if (req.user.emailVerified === false) {
+      return res.status(403).json({
+        message: "Please confirm your email address before booking. Check your inbox for the link.",
+      });
+    }
+
+    // Only approved, active doctors can be booked.
+    const doctor = await User.findOne({ _id: doctorId, role: "doctor", ...BOOKABLE_DOCTOR });
     if (!doctor) {
       return res.status(404).json({ message: "Doctor not found" });
     }

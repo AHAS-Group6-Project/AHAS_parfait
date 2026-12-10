@@ -7,11 +7,11 @@ A chatbot hospital appointment system built with the MERN stack (MongoDB, Expres
 | | |
 |---|---|
 | **Landing page** | Hero with a doctor photo, a sample conversation between a patient and the chatbot, features, how it works, roles and specialties |
-| **Accounts** | Register as a patient or a doctor (with a specialty), log in, stay logged in, log out, reset a forgotten password by email, and turn on two-factor authentication (authenticator app) from the Security page |
+| **Accounts** | Register as a patient or a doctor (with a specialty), log in, stay logged in, log out, confirm the email address by a link, reset a forgotten password by email, change the password and turn on two-factor authentication (authenticator app) from the Security page. New doctors wait for an administrator's approval before patients can see them |
 | **Booking chatbot** | **Under development: turned off in the dashboard for now** (switch `CHATBOT_ENABLED` in [frontend/src/config.js](frontend/src/config.js)). When on: a guided chat from symptoms → suggested specialty → doctor → date → free time slot → confirmation, which flags emergency words |
 | **Patients** | Overview with the next appointment, list of appointments with cancel, directory of doctors by specialty, and the chatbot page (shows "under development" for now) |
 | **Doctors** | Overview with today's schedule and requests to confirm, full schedule with Confirm / Complete (with notes) / Cancel |
-| **Administrators** | Hospital overview (counts, appointments by status, recent bookings, newest users), all appointments, user management (add doctors and admins, delete accounts) |
+| **Administrators** | Hospital overview (counts, appointments by status, recent bookings, newest users, doctors waiting for approval), all appointments, user management (add users, approve new doctors, change roles, disable/enable and delete accounts, reset 2FA) |
 | **Security** | See [Security](#security) below |
 
 ## Security
@@ -26,6 +26,10 @@ A chatbot hospital appointment system built with the MERN stack (MongoDB, Expres
 | Password reset by email | A random 256-bit token in the link, stored only as a SHA-256 hash, valid 30 minutes and once. The same answer whether the email exists or not. The link's address comes from `APP_URL`, never from the request. A reset logs out every device (older tokens are refused) and sends a "password changed" email. It does not turn off 2FA | Account takeover through the reset link, finding out which emails have accounts, a thief staying logged in after the reset |
 | Input checks | Email format, text-only email and password at login | Bad data, NoSQL injection (sending a database command instead of an email) |
 | Same error for wrong email and wrong password | Login controller | Finding out which emails have accounts |
+| Email verification | Self-registered users get a single-use link (valid 24 hours, stored as a hash). Until they click it they see a banner, and patients can't book | Fake or mistyped email addresses |
+| Doctor approval | Self-registered doctors are hidden from patients, the booking chatbot and booking until an admin approves them | Anyone posing as a doctor |
+| Disabling accounts | An admin can disable an account: login is refused, current sessions stop on the next request, and no reset emails are sent | Former staff or misused accounts keeping access |
+| Changing the password | Needs the current password; other devices are logged out and an email warns the user | Someone at an unlocked computer taking over the account |
 | Role checks on the server | `requireAuth` and `requireRole` on every protected route | Patients or doctors reaching admin data, even by calling the API directly |
 | Security headers | `helmet` on the API, the same headers plus a Content Security Policy on the website (`vercel.json`) | Clickjacking, content-type tricks, loading scripts from other sites |
 | No caching of API answers | `Cache-Control: no-store` | Personal data left in the browser or proxy caches |
@@ -49,9 +53,9 @@ npm run dev:web                         # (second terminal) frontend on http://l
 
 Open http://localhost:5173.
 
-### Emails (password reset)
+### Emails (confirmation, password reset, notifications)
 
-Without SMTP settings, emails are not sent: they are printed in the backend terminal, so you can copy the reset link from there. To really send them, add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` to `backend/.env` (any SMTP service works: Gmail with an app password, Outlook, Brevo, Mailtrap for testing...). See [backend/.env.example](backend/.env.example).
+Without SMTP settings, emails are not sent: they are printed in the backend terminal, so you can copy the confirmation or reset link from there. To really send them, add `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` to `backend/.env` (any SMTP service works: Gmail with an app password, Outlook, Brevo, Mailtrap for testing...). See [backend/.env.example](backend/.env.example).
 
 ### Two-factor authentication
 
@@ -65,6 +69,8 @@ Log in, open **Security** in the sidebar, click **Set up two-factor authenticati
 | Doctor | `doctor@hospital.test` (General Medicine), `daniel@hospital.test` (Cardiology), `sofia@hospital.test` (Dermatology), `kenji@hospital.test` (Neurology), `grace@hospital.test` (Pediatrics), `omar@hospital.test` (Orthopedics) |
 | Patient | `patient@hospital.test`, `maria@hospital.test` |
 
+Demo accounts are already confirmed and approved. Accounts created from the Register page must confirm their email, and doctors must be approved by an admin (Users → Waiting approval).
+
 Administrators can't register from the website. Use the demo administrator, add one from the Users page, or change an account's role to `admin` in the database (MongoDB Compass, or `docker compose exec mongo mongosh agentic_hospital`).
 
 ## Pages
@@ -74,12 +80,13 @@ Administrators can't register from the website. Use the demo administrator, add 
 | `/` | everyone | Landing page |
 | `/login`, `/register` | everyone | Log in (with the 2FA code step when it's on), create an account |
 | `/forgot-password`, `/reset-password?token=` | everyone | Ask for a reset link, choose a new password |
+| `/verify-email?token=` | everyone | Confirm the email address (link from the welcome email) |
 | `/dashboard` | logged in | Overview (different for each role) |
 | `/dashboard/book` | patients | Booking assistant |
 | `/dashboard/appointments` | logged in | My appointments (patient), My schedule (doctor), All appointments (admin) |
 | `/dashboard/doctors` | patients, admins | Doctor directory |
-| `/dashboard/users` | admins | User management (including turning off 2FA for a user who lost their phone) |
-| `/dashboard/security` | logged in | Turn two-factor authentication on or off |
+| `/dashboard/users` | admins | User management: approve doctors, change roles, disable/enable, delete, turn off 2FA for a user who lost their phone |
+| `/dashboard/security` | logged in | Turn two-factor authentication on or off, change the password |
 
 Opening a page meant for another role sends you back to your overview.
 
@@ -91,25 +98,29 @@ All routes are under `/api`. "Logged in" means the request must carry the login 
 |---|---|---|---|
 | GET | `/` and `/api/health` | anyone | Shows that the backend is running |
 | GET | `/api/specialties` | anyone | The list of specialties |
-| POST | `/api/auth/register` | anyone | Create an account (`name`, `email`, `password`, `role`, and `specialty` for doctors) and log in |
+| POST | `/api/auth/register` | anyone | Create an account (`name`, `email`, `password`, `role`, and `specialty` for doctors), log in, and email a confirmation link. Doctors start unapproved |
 | POST | `/api/auth/login` | anyone | Log in (`email`, `password`). If 2FA is on, answers `{ twoFactorRequired: true }` instead of logging in |
 | POST | `/api/auth/login/2fa` | after the password step | Finish logging in with a 2FA code or backup code (`code`) |
 | POST | `/api/auth/forgot-password` | anyone | Email a password reset link (`email`). Same answer for unknown emails |
 | POST | `/api/auth/reset-password` | anyone with a link | Set a new password (`token`, `password`) |
+| POST | `/api/auth/change-password` | logged in | Change the password (`currentPassword`, `newPassword`); logs out other devices |
+| POST | `/api/auth/verify-email` | anyone with a link | Confirm the email address (`token`) |
+| POST | `/api/auth/resend-verification` | logged in | Send a new confirmation link |
 | POST | `/api/auth/2fa/setup` | logged in | Start turning on 2FA: returns a QR code and the secret |
 | POST | `/api/auth/2fa/enable` | logged in | Confirm with a code from the app (`code`): returns 8 backup codes |
 | POST | `/api/auth/2fa/disable` | logged in | Turn off 2FA (`password`, `code`) |
 | POST | `/api/auth/logout` | anyone | Log out |
 | GET | `/api/auth/me` | logged in | The logged-in user |
-| GET | `/api/users/doctors?specialty=` | logged in | Doctors, optionally of one specialty |
+| GET | `/api/users/doctors?specialty=` | logged in | Doctors, optionally of one specialty. Patients and doctors only get approved, active doctors; admins get all |
 | GET | `/api/users` | admin | All users, without passwords |
 | POST | `/api/users` | admin | Create a user of any role |
+| PATCH | `/api/users/:id` | admin | Change `role` / `specialty`, approve a doctor (`approved: true`), or disable/enable (`disabled`). Not on your own account. A doctor with upcoming appointments can't change role |
 | DELETE | `/api/users/:id` | admin | Delete a user and their appointments |
 | DELETE | `/api/users/:id/2fa` | admin | Turn off 2FA for a user who lost their phone and backup codes |
 | POST | `/api/assistant/triage` | logged in | Suggest a specialty and doctors for a description of symptoms (`message`) |
 | GET | `/api/appointments` | logged in | Patients get theirs, doctors theirs, admins all |
 | GET | `/api/appointments/slots?doctor=&date=` | logged in | A doctor's time slots on a date, marked available or not |
-| POST | `/api/appointments` | patient | Book (`doctorId`, `date`, `time`, `reason`). Refuses past dates and taken slots |
+| POST | `/api/appointments` | patient | Book (`doctorId`, `date`, `time`, `reason`). Refuses past dates, taken slots, unapproved doctors, and patients who haven't confirmed their email |
 | PATCH | `/api/appointments/:id/status` | logged in | Change the status (`status`, `notes`). Patients: cancel their own. Doctors: confirm, complete, cancel their own. Admins: cancel any |
 
 An appointment goes from `pending` (booked) to `confirmed` (by the doctor) to `completed` (after the visit), or to `cancelled` at any point before it's completed. Time slots run every 30 minutes from 09:00 to 16:30.
@@ -120,7 +131,7 @@ An appointment goes from `pending` (booked) to `confirmed` (by the doctor) to `c
 npm test
 ```
 
-Runs 68 automated tests ([backend/tests/api.test.js](backend/tests/api.test.js)) with Node's built-in test runner. MongoDB must be running (`npm run db:up`). The tests use a separate database, `agentic_hospital_test`, which is deleted at the end, so your real data is never touched. They cover every endpoint: successful requests, invalid input (400), missing login (401), wrong role or someone else's appointment (403), and conflicts such as a taken slot or email (409). They also check the security measures: weak passwords, invalid emails, injection attempts, security headers, password reset links (single use, expiry, logging out other devices) and two-factor authentication (codes, replay, backup codes, encrypted secrets).
+Runs 85 automated tests ([backend/tests/api.test.js](backend/tests/api.test.js)) with Node's built-in test runner. MongoDB must be running (`npm run db:up`). The tests use a separate database, `agentic_hospital_test`, which is deleted at the end, so your real data is never touched. They cover every endpoint: successful requests, invalid input (400), missing login (401), wrong role or someone else's appointment (403), and conflicts such as a taken slot or email (409). They also check the security measures: weak passwords, invalid emails, injection attempts, security headers, password reset links (single use, expiry, logging out other devices) two-factor authentication (codes, replay, backup codes, encrypted secrets), email confirmation, changing the password, doctor approval, and disabling accounts.
 
 ## Project structure
 
@@ -151,7 +162,7 @@ frontend/src/
   utils.js                      date formatting and small helpers
   context/AuthContext.jsx       the logged-in user, shared with every page
   components/                   layout, sidebar, logo, icons, badges, action buttons, route guard
-  pages/                        landing, login (+ 2FA code), register, forgot/reset password, not found
+  pages/                        landing, login (+ 2FA code), register, forgot/reset password, verify email, not found
   pages/dashboard/              overviews, booking assistant, appointments, doctors, users, security
 ```
 

@@ -25,6 +25,7 @@ export default function AdminOverview() {
   if (!users || !appointments) return <p className="loading">Loading...</p>;
 
   const count = (role) => users.filter((u) => u.role === role).length;
+  const waitingDoctors = users.filter((u) => u.role === "doctor" && u.approved === false).length;
   const byStatus = (status) => appointments.filter((a) => a.status === status).length;
 
   // The 5 most recently booked appointments.
@@ -41,6 +42,13 @@ export default function AdminOverview() {
           Manage users
         </Link>
       </div>
+
+      {waitingDoctors > 0 && (
+        <div className="alert alert-warning">
+          {waitingDoctors === 1 ? "1 doctor is" : `${waitingDoctors} doctors are`} waiting for your approval before
+          patients can book them. <Link to="/dashboard/users?filter=pending">Review now</Link>
+        </div>
+      )}
 
       <div className="stats">
         <div className="stat">

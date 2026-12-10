@@ -11,6 +11,17 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ["patient", "doctor", "admin"], default: "patient" },
     specialty: { type: String, enum: SPECIALTIES }, // only for doctors
 
+    // These three default to true so that accounts created by an admin or by the seed script
+    // (and accounts that existed before these fields were added) are trusted.
+    // Self-registration sets emailVerified to false, and approved to false for doctors.
+    emailVerified: { type: Boolean, default: true }, // clicked the link in the welcome email
+    approved: { type: Boolean, default: true }, // doctors: an admin checked them; hidden from patients until then
+    disabled: { type: Boolean, default: false }, // set by an admin: can't log in
+
+    // Email verification link. Only a hash of the token is stored.
+    emailVerificationTokenHash: { type: String, select: false },
+    emailVerificationExpires: { type: Date, select: false },
+
     // When the password was last changed. Login tokens issued before this are refused,
     // so resetting a password signs out every device.
     passwordChangedAt: { type: Date },

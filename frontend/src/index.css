@@ -1792,3 +1792,29 @@ tr:last-child td {
   font-size: 15px;
   letter-spacing: 0.05em;
 }
+
+/* ---------- Account status and user management ---------- */
+
+/* Several status badges in one table cell */
+.status-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* A table row turned into a small form (changing a user's role) */
+.inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-form select {
+  width: auto;
+}
+
+.alert .link-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

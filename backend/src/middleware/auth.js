@@ -24,6 +24,11 @@ export async function requireAuth(req, res, next) {
       return res.status(401).json({ message: "User not found" });
     }
 
+    // An admin disabled the account: end the session right away.
+    if (user.disabled) {
+      return res.status(401).json({ message: "This account has been disabled. Please contact the hospital." });
+    }
+
     // Tokens created before the last password change are no longer valid
     // (iat = "issued at", in seconds).
     if (user.passwordChangedAt && payload.iat < Math.floor(user.passwordChangedAt.getTime() / 1000)) {

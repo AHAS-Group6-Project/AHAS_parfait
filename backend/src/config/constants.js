@@ -22,3 +22,7 @@ for (let hour = 9; hour < 17; hour++) {
 
 // An appointment's possible statuses.
 export const STATUSES = ["pending", "confirmed", "completed", "cancelled"];
+
+// Doctors that patients can see and book: approved by an admin and not disabled.
+// ($ne also matches accounts created before these fields existed.)
+export const BOOKABLE_DOCTOR = { approved: { $ne: false }, disabled: { $ne: true } };

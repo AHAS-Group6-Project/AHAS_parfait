@@ -41,13 +41,23 @@ export function AuthProvider({ children }) {
     setUser(data.user);
   }
 
+  // Ask the server again who is logged in (e.g. after confirming the email address).
+  async function refreshUser() {
+    try {
+      const data = await apiRequest("GET", "/auth/me");
+      setUser(data.user);
+    } catch {
+      setUser(null);
+    }
+  }
+
   async function logout() {
     await apiRequest("POST", "/auth/logout");
     setUser(null);
   }
 
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, login, verifyTwoFactor, register, logout }}>
+    <AuthContext.Provider value={{ user, setUser, refreshUser, loading, login, verifyTwoFactor, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

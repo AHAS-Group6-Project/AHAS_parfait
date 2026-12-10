@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { apiRequest } from "../api";
 import { useAuth } from "../context/AuthContext";
 import { formatDate, initials, today } from "../utils";
 import Icon from "./Icon";
@@ -26,6 +28,57 @@ const MENU = {
     { to: "/dashboard/security", label: "Security", icon: "shield" },
   ],
 };
+
+// Messages shown above every dashboard page while something about the account is not finished:
+// the email is not confirmed yet, or a new doctor is waiting for an admin's approval.
+function AccountNotices({ user }) {
+  const [sent, setSent] = useState("");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+
+  async function resend() {
+    setError("");
+    setSending(true);
+    try {
+      const data = await apiRequest("POST", "/auth/resend-verification");
+      setSent(data.message);
+    } catch (err) {
+      setError(err.message);
+    }
+    setSending(false);
+  }
+
+  return (
+    <>
+      {user.role === "doctor" && !user.approved && (
+        <div className="alert alert-warning">
+          <Icon name="clock" size={16} />
+          <span>
+            Your doctor account is waiting for approval by an administrator. Patients will be able to find and book
+            you once it is approved. We'll let you know by email.
+          </span>
+        </div>
+      )}
+
+      {!user.emailVerified && (
+        <div className="alert alert-warning">
+          <Icon name="alert" size={16} />
+          <span>
+            {sent ||
+              `Please confirm your email address: we sent a link to ${user.email}.` +
+                (user.role === "patient" ? " You need to confirm it before booking." : "")}{" "}
+            {error && <strong>{error} </strong>}
+            {!sent && (
+              <button type="button" className="link-button" onClick={resend} disabled={sending}>
+                {sending ? "Sending..." : "Send a new link"}
+              </button>
+            )}
+          </span>
+        </div>
+      )}
+    </>
+  );
+}
 
 // The frame around every dashboard page: sidebar on the left, top bar, and the page itself.
 export default function DashboardLayout() {
@@ -74,6 +127,7 @@ export default function DashboardLayout() {
           <span className="topbar-date">{formatDate(today())}</span>
         </header>
         <main className="app-content">
+          <AccountNotices user={user} />
           {/* The page that matches the URL (Overview, Appointments...) appears here */}
           <Outlet />
         </main>

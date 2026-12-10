@@ -39,7 +39,32 @@ function publicUser(user) {
     role: user.role,
     specialty: user.specialty,
     twoFactorEnabled: Boolean(user.twoFactorEnabled),
+    emailVerified: user.emailVerified !== false,
+    approved: user.approved !== false,
   };
+}
+
+const DISABLED_MESSAGE = "This account has been disabled. Please contact the hospital.";
+const VERIFY_LINK_HOURS = 24; // how long an email verification link works
+
+// Creates a new verification link for the user and emails it.
+// A new link replaces any older one.
+async function sendVerificationEmail(user) {
+  const token = randomToken();
+  user.emailVerificationTokenHash = sha256(token);
+  user.emailVerificationExpires = new Date(Date.now() + VERIFY_LINK_HOURS * 60 * 60 * 1000);
+  await user.save();
+
+  const link = `${appUrl()}/verify-email?token=${token}`;
+  await sendEmail({
+    to: user.email,
+    subject: "Confirm your CHAS email address",
+    text:
+      `Hello ${user.name},\n\n` +
+      `Welcome to CHAS. Please confirm that this is your email address by opening this link ` +
+      `within ${VERIFY_LINK_HOURS} hours:\n\n${link}\n\n` +
+      `If you did not create an account, you can ignore this email.\n`,
+  });
 }
 
 // Checks a second-factor code: either the 6 digits from the authenticator app, or a backup code.
@@ -105,7 +130,15 @@ export async function register(req, res) {
       password,
       role,
       specialty: role === "doctor" ? specialty : undefined,
+      emailVerified: false, // until they click the link in the email
+      approved: role !== "doctor", // doctors wait for an admin to check them
     });
+    try {
+      await sendVerificationEmail(user);
+    } catch (error) {
+      // The account exists anyway: the user can ask for a new email from the dashboard.
+      console.error("Could not send the verification email:", error.message);
+    }
     sendToken(res, user);
     res.status(201).json({ user: publicUser(user) });
   } catch (error) {
@@ -129,6 +162,9 @@ export async function login(req, res) {
     // Same message for "no user" and "wrong password", so attackers can't guess emails.
     if (!user || !(await user.comparePassword(password))) {
       return res.status(401).json({ message: "Invalid email or password" });
+    }
+    if (user.disabled) {
+      return res.status(403).json({ message: DISABLED_MESSAGE });
     }
 
     // Two-factor authentication: the password was right, but the user must also type a code
@@ -172,6 +208,9 @@ export async function loginTwoFactor(req, res) {
     const user = await User.findById(payload.id).select("+twoFactorSecret");
     if (!user || !user.twoFactorEnabled) {
       return res.status(401).json({ message: "Your login expired. Please enter your email and password again." });
+    }
+    if (user.disabled) {
+      return res.status(403).json({ message: DISABLED_MESSAGE });
     }
 
     const { ok, usedBackupCode } = await checkSecondFactor(user, req.body.code);
@@ -218,7 +257,7 @@ export async function forgotPassword(req, res) {
     }
 
     const user = await User.findOne({ email: email.toLowerCase() });
-    if (!user) return res.json(answer);
+    if (!user || user.disabled) return res.json(answer);
 
     // A long random token goes in the link; the database only keeps its hash.
     // A new request replaces any older link.
@@ -271,6 +310,7 @@ export async function resetPassword(req, res) {
     user.password = password; // hashed by the model before saving; also signs out other devices
     user.passwordResetTokenHash = undefined; // the link can't be used twice
     user.passwordResetExpires = undefined;
+    user.emailVerified = true; // opening the emailed link proves the address is theirs
     await user.save();
 
     await sendEmail({
@@ -283,6 +323,94 @@ export async function resetPassword(req, res) {
     });
 
     res.json({ message: "Your password was changed. You can now log in." });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/verify-email
+// Opened from the link in the welcome email. Works without being logged in (the link may be
+// opened on another device).
+export async function verifyEmail(req, res) {
+  try {
+    const { token } = req.body;
+    const invalid = { message: "This confirmation link is invalid or has expired. Log in to get a new one." };
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      return res.status(400).json(invalid);
+    }
+
+    const user = await User.findOne({
+      emailVerificationTokenHash: sha256(token),
+      emailVerificationExpires: { $gt: new Date() },
+    });
+    if (!user) {
+      return res.status(400).json(invalid);
+    }
+
+    user.emailVerified = true;
+    user.emailVerificationTokenHash = undefined; // the link can't be used twice
+    user.emailVerificationExpires = undefined;
+    await user.save();
+
+    res.json({ message: "Your email address is confirmed. Thank you!" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Server error" });
+  }
+}
+
+// POST /api/auth/resend-verification  (logged in)
+export async function resendVerification(req, res) {
+  try {
+    if (req.user.emailVerified !== false) {
+      return res.status(400).json({ message: "Your email address is already confirmed" });
+    }
+    await sendVerificationEmail(req.user);
+    res.json({ message: `We sent a new confirmation link to ${req.user.email}.` });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Could not send the email. Please try again later." });
+  }
+}
+
+// POST /api/auth/change-password  (logged in)
+// Needs the current password, so someone using an unlocked computer can't change it.
+// Every other device is logged out; this one gets a fresh login token.
+export async function changePassword(req, res) {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (typeof currentPassword !== "string" || !currentPassword || typeof newPassword !== "string") {
+      return res.status(400).json({ message: "Current and new password are required" });
+    }
+    const weakPassword = passwordProblem(newPassword);
+    if (weakPassword) {
+      return res.status(400).json({ message: weakPassword });
+    }
+
+    const user = await User.findById(req.user._id);
+    if (!(await user.comparePassword(currentPassword))) {
+      return res.status(401).json({ message: "Your current password is wrong" });
+    }
+    if (await user.comparePassword(newPassword)) {
+      return res.status(400).json({ message: "The new password must be different from the current one" });
+    }
+
+    user.password = newPassword; // hashed by the model; older login tokens stop working
+    await user.save();
+    sendToken(res, user); // keep this device logged in
+
+    await sendEmail({
+      to: user.email,
+      subject: "Your CHAS password was changed",
+      text:
+        `Hello ${user.name},\n\n` +
+        `The password of your CHAS account was just changed from your account settings, ` +
+        `and every other device was logged out.\n` +
+        `If this wasn't you, use "Forgot password?" on the login page right away and contact the hospital.\n`,
+    }).catch((error) => console.error("Could not send the email:", error.message));
+
+    res.json({ message: "Your password was changed. Other devices were logged out." });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

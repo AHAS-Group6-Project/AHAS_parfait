@@ -11,6 +11,8 @@ process.env.NODE_ENV = "test"; // turns off the login attempt limiter (the tests
 const { default: app } = await import("../src/app.js");
 const { connectDB } = await import("../src/config/db.js");
 const { default: User } = await import("../src/models/User.js");
+const { sentEmails } = await import("../src/services/mailer.js"); // emails "sent" during the tests
+const { generateCode, currentStep } = await import("../src/services/totp.js");
 
 let server;
 let baseUrl;
@@ -257,6 +259,38 @@ describe("Registering a doctor", () => {
     });
     assert.equal(res.status, 201);
     assert.equal(res.data.user.specialty, "Cardiology");
+    assert.equal(res.data.user.approved, false); // waits for an admin
+  });
+
+  test("is hidden from patients and can't be booked until an admin approves them", async () => {
+    const patient = await loginAs("patient@test.com");
+    const list = await call("GET", "/api/users/doctors", { cookie: patient });
+    assert.ok(!list.data.doctors.some((d) => d.name === "Dr. Heart"));
+
+    const heart = await User.findOne({ email: "heart@test.com" });
+    const booking = await call("POST", "/api/appointments", {
+      cookie: patient,
+      body: { doctorId: heart._id, date: inDays(4), time: "10:00", reason: "Check-up" },
+    });
+    assert.equal(booking.status, 404);
+
+    // Admins see pending doctors, so they can approve them.
+    const adminList = await call("GET", "/api/users/doctors", { cookie: await loginAs("admin@test.com") });
+    assert.ok(adminList.data.doctors.some((d) => d.name === "Dr. Heart" && d.approved === false));
+  });
+
+  test("an admin approves the doctor, who is told by email", async () => {
+    const heart = await User.findOne({ email: "heart@test.com" });
+    const res = await call("PATCH", `/api/users/${heart._id}`, {
+      cookie: await loginAs("admin@test.com"),
+      body: { approved: true },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.approved, true);
+    assert.ok(sentEmails.some((m) => m.to === "heart@test.com" && /approved/.test(m.subject)));
+
+    const list = await call("GET", "/api/users/doctors", { cookie: await loginAs("patient@test.com") });
+    assert.ok(list.data.doctors.some((d) => d.name === "Dr. Heart"));
   });
 });
 
@@ -328,6 +362,8 @@ describe("Appointments", () => {
   });
 
   test("the same time can't be booked twice (409)", async () => {
+    // new@test.com registered itself: confirm its email so it is allowed to book.
+    await User.updateOne({ email: "new@test.com" }, { $set: { emailVerified: true } });
     const res = await call("POST", "/api/appointments", {
       cookie: await loginAs("new@test.com", "secret12"),
       body: { doctorId, date, time: "10:00", reason: "Another visit" },
@@ -456,9 +492,6 @@ describe("User management (admin)", () => {
 // ---------------------------------------------------------------------------
 // Password recovery and two-factor authentication
 // ---------------------------------------------------------------------------
-
-const { sentEmails } = await import("../src/services/mailer.js");
-const { generateCode, currentStep } = await import("../src/services/totp.js");
 
 // Sends a request and returns every cookie the server set, by name (e.g. cookies.token).
 async function callWithCookies(method, path, { body, cookie } = {}) {
@@ -706,5 +739,196 @@ describe("Two-factor authentication", () => {
     assert.equal(res.status, 200);
     const plain = await call("POST", "/api/auth/login", { body: { email, password: "changed123" } });
     assert.ok(plain.data.user);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Email verification, changing the password, and user management by admins
+// ---------------------------------------------------------------------------
+
+// The token from the last verification email sent to an address.
+function lastVerifyToken(email) {
+  const mail = sentEmails.filter((m) => m.to === email).at(-1);
+  return mail?.text.match(/verify-email\?token=([a-f0-9]+)/)?.[1];
+}
+
+describe("Email verification", () => {
+  const email = "fresh@test.com";
+  let session;
+
+  test("registering sends a confirmation link; the email starts unconfirmed", async () => {
+    const res = await call("POST", "/api/auth/register", {
+      body: { name: "Fresh Patient", email, password: "password123", role: "patient" },
+    });
+    assert.equal(res.status, 201);
+    assert.equal(res.data.user.emailVerified, false);
+    assert.match(lastVerifyToken(email), /^[a-f0-9]{64}$/);
+    session = res.cookie;
+  });
+
+  test("an unconfirmed patient can't book (403)", async () => {
+    const doctor = await User.findOne({ email: "doctor@test.com" });
+    const res = await call("POST", "/api/appointments", {
+      cookie: session,
+      body: { doctorId: doctor._id, date: inDays(6), time: "13:00", reason: "Check-up" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("a new link can be requested, which replaces the old one", async () => {
+    assert.equal((await call("POST", "/api/auth/resend-verification")).status, 401);
+    const oldToken = lastVerifyToken(email);
+    const res = await call("POST", "/api/auth/resend-verification", { cookie: session });
+    assert.equal(res.status, 200);
+    assert.notEqual(lastVerifyToken(email), oldToken);
+    assert.equal((await call("POST", "/api/auth/verify-email", { body: { token: oldToken } })).status, 400);
+  });
+
+  test("refuses a wrong or expired link (400)", async () => {
+    assert.equal((await call("POST", "/api/auth/verify-email", { body: { token: "b".repeat(64) } })).status, 400);
+    assert.equal((await call("POST", "/api/auth/verify-email", { body: { token: { $ne: "" } } })).status, 400);
+
+    await User.updateOne({ email }, { $set: { emailVerificationExpires: new Date(Date.now() - 1000) } });
+    const expired = await call("POST", "/api/auth/verify-email", { body: { token: lastVerifyToken(email) } });
+    assert.equal(expired.status, 400);
+    await User.updateOne({ email }, { $set: { emailVerificationExpires: new Date(Date.now() + 60_000) } });
+  });
+
+  test("the link confirms the email once, and then booking works", async () => {
+    const token = lastVerifyToken(email);
+    const res = await call("POST", "/api/auth/verify-email", { body: { token } });
+    assert.equal(res.status, 200);
+    assert.equal((await call("POST", "/api/auth/verify-email", { body: { token } })).status, 400);
+
+    const me = await call("GET", "/api/auth/me", { cookie: session });
+    assert.equal(me.data.user.emailVerified, true);
+    assert.equal((await call("POST", "/api/auth/resend-verification", { cookie: session })).status, 400);
+
+    const doctor = await User.findOne({ email: "doctor@test.com" });
+    const booking = await call("POST", "/api/appointments", {
+      cookie: session,
+      body: { doctorId: doctor._id, date: inDays(6), time: "13:00", reason: "Check-up" },
+    });
+    assert.equal(booking.status, 201);
+  });
+});
+
+describe("POST /api/auth/change-password", () => {
+  const email = "changer@test.com";
+
+  before(async () => {
+    await User.create({ name: "Changer", email, password: "password123", role: "patient" });
+  });
+
+  test("requires a login (401)", async () => {
+    const res = await call("POST", "/api/auth/change-password", {
+      body: { currentPassword: "password123", newPassword: "newpass123" },
+    });
+    assert.equal(res.status, 401);
+  });
+
+  test("refuses a wrong current password (401), a weak one (400) or the same one (400)", async () => {
+    const cookie = await loginAs(email);
+    const body = (currentPassword, newPassword) => ({ cookie, body: { currentPassword, newPassword } });
+    assert.equal((await call("POST", "/api/auth/change-password", body("wrong", "newpass123"))).status, 401);
+    assert.equal((await call("POST", "/api/auth/change-password", body("password123", "short"))).status, 400);
+    assert.equal((await call("POST", "/api/auth/change-password", body("password123", "password123"))).status, 400);
+  });
+
+  test("changes it, keeps this device logged in, and logs out the others", async () => {
+    const thisDevice = await loginAs(email);
+    const otherDevice = await loginAs(email);
+    await new Promise((resolve) => setTimeout(resolve, 1100)); // tokens are timed to the second
+
+    const res = await call("POST", "/api/auth/change-password", {
+      cookie: thisDevice,
+      body: { currentPassword: "password123", newPassword: "newpass123" },
+    });
+    assert.equal(res.status, 200);
+    assert.ok(res.cookie.startsWith("token=")); // a fresh token for this device
+
+    assert.equal((await call("GET", "/api/auth/me", { cookie: res.cookie })).status, 200);
+    assert.equal((await call("GET", "/api/auth/me", { cookie: otherDevice })).status, 401);
+    assert.equal((await call("POST", "/api/auth/login", { body: { email, password: "password123" } })).status, 401);
+    assert.equal((await call("POST", "/api/auth/login", { body: { email, password: "newpass123" } })).status, 200);
+    assert.ok(sentEmails.some((m) => m.to === email && /password was changed/.test(m.subject)));
+  });
+});
+
+describe("PATCH /api/users/:id (admin user management)", () => {
+  let admin;
+  let target; // a patient the admin manages
+
+  before(async () => {
+    admin = await loginAs("admin@test.com");
+    target = await User.create({ name: "Managed", email: "managed@test.com", password: "password123", role: "patient" });
+  });
+
+  test("only admins can use it (403)", async () => {
+    const res = await call("PATCH", `/api/users/${target._id}`, {
+      cookie: await loginAs("doctor@test.com"),
+      body: { role: "admin" },
+    });
+    assert.equal(res.status, 403);
+  });
+
+  test("an admin can't change their own role or disable themselves (400)", async () => {
+    const me = await User.findOne({ email: "admin@test.com" });
+    assert.equal((await call("PATCH", `/api/users/${me._id}`, { cookie: admin, body: { role: "patient" } })).status, 400);
+    assert.equal((await call("PATCH", `/api/users/${me._id}`, { cookie: admin, body: { disabled: true } })).status, 400);
+  });
+
+  test("refuses invalid values (400) and unknown users (404)", async () => {
+    const patch = (body) => call("PATCH", `/api/users/${target._id}`, { cookie: admin, body });
+    assert.equal((await patch({ role: "superuser" })).status, 400);
+    assert.equal((await patch({ disabled: "yes" })).status, 400);
+    assert.equal((await patch({ role: "doctor" })).status, 400); // a doctor needs a specialty
+    const missing = await call("PATCH", `/api/users/${new mongoose.Types.ObjectId()}`, { cookie: admin, body: { disabled: true } });
+    assert.equal(missing.status, 404);
+  });
+
+  test("changes a patient into a doctor (approved, visible to patients)", async () => {
+    const res = await call("PATCH", `/api/users/${target._id}`, {
+      cookie: admin,
+      body: { role: "doctor", specialty: "Neurology" },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.role, "doctor");
+    assert.equal(res.data.user.specialty, "Neurology");
+    assert.equal(res.data.user.approved, true);
+
+    const list = await call("GET", "/api/users/doctors?specialty=Neurology", { cookie: await loginAs("fresh@test.com") });
+    assert.deepEqual(list.data.doctors.map((d) => d.name), ["Managed"]);
+  });
+
+  test("a doctor with upcoming appointments can't stop being a doctor (409)", async () => {
+    const doctor = await User.findOne({ email: "doctor@test.com" }); // booked in "Email verification"
+    const res = await call("PATCH", `/api/users/${doctor._id}`, { cookie: admin, body: { role: "patient" } });
+    assert.equal(res.status, 409);
+  });
+
+  test("disabling logs the user out, blocks login, hides them, and stops reset emails", async () => {
+    const session = await loginAs("managed@test.com");
+    const res = await call("PATCH", `/api/users/${target._id}`, { cookie: admin, body: { disabled: true } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.user.disabled, true);
+
+    assert.equal((await call("GET", "/api/auth/me", { cookie: session })).status, 401);
+    const login = await call("POST", "/api/auth/login", { body: { email: "managed@test.com", password: "password123" } });
+    assert.equal(login.status, 403);
+
+    const list = await call("GET", "/api/users/doctors", { cookie: await loginAs("fresh@test.com") });
+    assert.ok(!list.data.doctors.some((d) => d.name === "Managed"));
+
+    const before = sentEmails.length;
+    await call("POST", "/api/auth/forgot-password", { body: { email: "managed@test.com" } });
+    assert.equal(sentEmails.length, before);
+  });
+
+  test("enabling the account again lets them log in", async () => {
+    const res = await call("PATCH", `/api/users/${target._id}`, { cookie: admin, body: { disabled: false } });
+    assert.equal(res.status, 200);
+    const login = await call("POST", "/api/auth/login", { body: { email: "managed@test.com", password: "password123" } });
+    assert.equal(login.status, 200);
   });
 });

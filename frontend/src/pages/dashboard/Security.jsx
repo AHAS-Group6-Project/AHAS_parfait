@@ -233,15 +233,97 @@ export default function Security() {
         )}
       </div>
 
-      <div className="card">
-        <div className="card-header">
-          <h3>Password</h3>
-        </div>
-        <p className="muted">
-          To change your password, log out and use <strong>Forgot password?</strong> on the login page. We'll email you
-          a link to choose a new one, and every device will be logged out.
-        </p>
-      </div>
+      <ChangePassword />
     </>
+  );
+}
+
+// Change the password while logged in. Other devices are logged out; this one stays logged in.
+function ChangePassword() {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    if (newPassword !== confirm) {
+      setError("The two new passwords don't match");
+      return;
+    }
+    setLoading(true);
+    try {
+      const data = await apiRequest("POST", "/auth/change-password", { currentPassword, newPassword });
+      setSuccess(data.message);
+    } catch (err) {
+      setError(err.message);
+    }
+    // Never leave passwords in the form.
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirm("");
+    setLoading(false);
+  }
+
+  return (
+    <form className="card" onSubmit={handleSubmit} autoComplete="off">
+      <div className="card-header">
+        <h3>Change password</h3>
+      </div>
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {success && <div className="alert alert-success">{success}</div>}
+
+      <div className="twofa-disable">
+        <div className="field">
+          <label htmlFor="current-password">Current password</label>
+          <input
+            id="current-password"
+            type="password"
+            autoComplete="new-password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+            required
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="new-password">New password</label>
+          <input
+            id="new-password"
+            type="password"
+            autoComplete="new-password"
+            minLength={8}
+            pattern="(?=.*[A-Za-z])(?=.*[0-9]).{8,}"
+            title="At least 8 characters, with at least one letter and one number"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+            required
+          />
+          <span className="hint">At least 8 characters, with letters and numbers.</span>
+        </div>
+        <div className="field">
+          <label htmlFor="confirm-password">Confirm new password</label>
+          <input
+            id="confirm-password"
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            required
+          />
+        </div>
+      </div>
+
+      <button type="submit" className="btn" disabled={loading}>
+        {loading ? "Saving..." : "Change password"}
+      </button>
+      <p className="muted small">
+        Forgot your current password? Log out and use <strong>Forgot password?</strong> on the login page.
+      </p>
+    </form>
   );
 }

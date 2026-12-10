@@ -68,6 +68,9 @@ export default function Doctors() {
                   <div className="person-sub">{d.email}</div>
                 </div>
               </div>
+              {/* Only admins see these doctors: patients never get them from the server */}
+              {d.approved === false && <span className="badge badge-pending">Awaiting approval</span>}
+              {d.disabled && <span className="badge badge-cancelled">Disabled</span>}
               {/* Patients can book directly: the chatbot opens with this doctor already chosen */}
               {user.role === "patient" &&
                 (CHATBOT_ENABLED ? (
